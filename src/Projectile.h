@@ -3,8 +3,8 @@
 
 class Projectile {
 public:
-    Vector2 position;
-    Vector2 velocity;
+    Vector2 position = {0.0f, 0.0f};
+    Vector2 velocity = {0.0f, 0.0f};
     float   radius           = 6.0f;
     float   speed            = 600.0f;
     float   damage           = 40.0f;

@@ -236,10 +236,12 @@ void NPC::update(float dt, Vector2 playerPos, bool playerInteract) {
 }
 
 void NPC::startDialogue(const std::string& treeId) {
+    if (dialogues.empty()) return;
     isInDialogue = true;
     currentLine  = 0;
     dialogueTimer = 0.0f;
     hasNewDialogue = false;
+    bool wasTalked = talked_before;
     talked_before  = true;
 
     // Determina qual arvore usar
@@ -249,7 +251,7 @@ void NPC::startDialogue(const std::string& treeId) {
         }
     }
     // Se ja falou antes, pula first_talk
-    if (talked_before && dialogues.size() > 1) {
+    if (wasTalked && dialogues.size() > 1) {
         for (int i = 0; i < (int)dialogues.size(); i++) {
             if (dialogues[i].triggerCondition == "always") { currentDialogueTree = i; return; }
         }
@@ -259,6 +261,10 @@ void NPC::startDialogue(const std::string& treeId) {
 
 void NPC::advanceDialogue() {
     if (!isInDialogue) return;
+    if (currentDialogueTree < 0 || currentDialogueTree >= (int)dialogues.size()) {
+        endDialogue();
+        return;
+    }
     const auto& tree = dialogues[currentDialogueTree];
     currentLine++;
     if (currentLine >= (int)tree.lines.size()) {
@@ -271,7 +277,8 @@ void NPC::endDialogue() {
     currentLine   = 0;
     dialogueTimer = 0.0f;
     // Avança para próxima arvore se existir
-    if (currentDialogueTree < (int)dialogues.size() && !dialogues[currentDialogueTree].nextTreeId.empty()) {
+    if (currentDialogueTree >= 0 && currentDialogueTree < (int)dialogues.size() &&
+        !dialogues[currentDialogueTree].nextTreeId.empty()) {
         std::string nextId = dialogues[currentDialogueTree].nextTreeId;
         for (int i = 0; i < (int)dialogues.size(); i++) {
             if (dialogues[i].id == nextId) { currentDialogueTree = i; return; }
@@ -570,6 +577,8 @@ bool NPC::isPlayerNear(Vector2 playerPos) const {
 void NPC::showDialog(int line) const {
     if (dialogLines.empty()) return;
     int total = (int)dialogLines.size();
+    if (total <= 0) return;
+    if (line < 0) line = 0;
     int idx   = line % total;
     const std::string& text = dialogLines[idx];
 

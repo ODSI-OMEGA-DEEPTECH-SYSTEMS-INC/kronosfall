@@ -237,10 +237,12 @@ void Game::setupAnimals() {
                 spawns = {{AnimalType::Rabbit,3},{AnimalType::Bird,3}}; break;
         }
         for (auto& sp : spawns) {
+            int spanW = (int)(b.width  - 200); if (spanW < 1) spanW = 1;
+            int spanH = (int)(b.height - 200); if (spanH < 1) spanH = 1;
             for (int i = 0; i < sp.count; ++i) {
                 Animal a{};
-                a.position = { b.x + 100 + (float)(rnd() % (int)(b.width  - 200)),
-                               b.y + 100 + (float)(rnd() % (int)(b.height - 200)) };
+                a.position = { b.x + 100 + (float)(rnd() % spanW),
+                               b.y + 100 + (float)(rnd() % spanH) };
                 a.type = sp.t;
                 a.hostile = (sp.t == AnimalType::Wolf);
                 float hp = (sp.t == AnimalType::Boar) ? 60.f : (sp.t == AnimalType::Wolf) ? 45.f :
@@ -257,6 +259,15 @@ void Game::setupAnimals() {
 
 void Game::updateAnimals(float dt) {
     if (!openWorldMode) return;
+    // Track melee swings cleanly (handleInput sets meleeCooldown = 0.35f before updateAnimals runs).
+    static float prevMeleeCooldown = 0.0f;
+    static bool  animalMeleeHitDone = false;
+    bool swingStarted = (meleeCooldown > prevMeleeCooldown + 0.01f);
+    prevMeleeCooldown = meleeCooldown;
+    if (swingStarted) animalMeleeHitDone = false;
+    bool meleePressed = (botMeleeRequest || (IsMouseButtonDown(MOUSE_BUTTON_RIGHT) && !dialogOpen));
+    bool applyMeleeHit = !animalMeleeHitDone && (swingStarted || (meleePressed && meleeCooldown <= 0.0f));
+
     for (auto it = animals.begin(); it != animals.end();) {
         Animal& a = *it;
         a.animTimer += dt;
@@ -266,16 +277,17 @@ void Game::updateAnimals(float dt) {
 
         // Dano de projéteis do player
         for (auto& p : projectiles) {
+            if (!p.active) continue;
             if (Vector2Distance(p.position, a.position) < 18.0f) {
+                p.active = false;
                 a.health -= 25.0f; a.fleeing = true;
                 particles.spawnHit(a.position, Color{200,60,40,255}, 6);
+                break;
             }
         }
-        // Dano melee (clique direito perto)
-        if (botMeleeRequest || (IsMouseButtonDown(MOUSE_BUTTON_RIGHT) && !dialogOpen)) {
-            if (distToPlayer < player.attackRange + 20.0f && meleeCooldown <= 0.05f) {
-                a.health -= 30.0f; a.fleeing = true;
-            }
+        // Dano melee (uma vez por golpe)
+        if (applyMeleeHit && distToPlayer < player.attackRange + 20.0f) {
+            a.health -= 30.0f; a.fleeing = true;
         }
 
         if (a.health <= 0.0f) {
@@ -322,8 +334,10 @@ void Game::updateAnimals(float dt) {
                     a.fleeing ? 180.f : 55.f;
         a.position.x += move.x * spd * dt;
         a.position.y += move.y * spd * dt;
+        if (openWorldMode) clampInsideOpenWorldBounds(a.position, 24.0f);
         ++it;
     }
+    if (applyMeleeHit) animalMeleeHitDone = true;
 }
 
 void Game::renderAnimals() const {

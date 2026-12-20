@@ -89,6 +89,17 @@ Item Item::createEliteDrop(Vector2 pos) {
     return item;
 }
 
+static void setupItemByType(Item& item);
+
+void Item::initFromType(ItemType t) {
+    type = t;
+    radius = 8.0f;
+    rarity = ItemRarity::Common;
+    setupItemByType(*this);
+    rarityColor = rarityToColor(rarity);
+    baseName = name;
+}
+
 static void setupItemByType(Item& item) {
     switch (item.type) {
         // ── Existing base items ──

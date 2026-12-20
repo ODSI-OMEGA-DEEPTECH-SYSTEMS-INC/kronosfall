@@ -10,9 +10,10 @@
 
 extern bool g_voxelCapture;
 
-static void DrawRotatedRectangle(Vector2 center, float width, float length, float angleRad, Color color, bool wire) {
+static void DrawRotatedRectangle(Vector2 origin, float width, float length, float angleRad, Color color, bool wire) {
     Vector2 dir = { std::cos(angleRad), std::sin(angleRad) };
     Vector2 right = { -dir.y, dir.x };
+    Vector2 center = { origin.x + dir.x * length * 0.5f, origin.y + dir.y * length * 0.5f };
 
     Vector2 halfDir = { dir.x * length * 0.5f, dir.y * length * 0.5f };
     Vector2 halfRight = { right.x * width * 0.5f, right.y * width * 0.5f };
@@ -30,6 +31,72 @@ static void DrawRotatedRectangle(Vector2 center, float width, float length, floa
     } else {
         DrawTriangle(tl, bl, tr, color);
         DrawTriangle(tr, bl, br, color);
+    }
+}
+
+// ── DANGER ZONE (Hades/FFXIV style) — compartilhado entre sprite e fallback ──
+static void renderDangerTelegraph(const Enemy& e, float gt) {
+    if (!(e.telegraphTimer > 0.0f || (e.isBoss() && e.bossAtkTimer > 0.0f && e.bossAtkTimer <= 0.5f)))
+        return;
+
+    float pct = e.isBoss() ? (1.0f - (e.bossAtkTimer / 0.5f)) : (1.0f - (e.telegraphTimer / e.telegraphMax));
+    if (pct < 0.0f) pct = 0.0f;
+    if (pct > 1.0f) pct = 1.0f;
+
+    Color warnColor = { 220, 20, 20, 255 }; // Hades Red
+    Color fillColor = ColorAlpha(warnColor, 0.12f);
+    Color activeFillColor = ColorAlpha(warnColor, 0.28f);
+    float tp = 0.5f + 0.5f * std::sin(gt * 24.0f); // pulsating outline
+    Color borderCol = ColorAlpha(warnColor, 0.6f + tp * 0.3f);
+    float baseAngle = (e.shootDirection.x == 0.0f && e.shootDirection.y == 0.0f)
+        ? 0.0f : std::atan2(e.shootDirection.y, e.shootDirection.x);
+
+    if (e.isBoss()) {
+        if (e.bossPattern == 1) { // LEQUE (Sector)
+            float spread = 0.85f;
+            float startAngle = (baseAngle - spread * 0.5f) * RAD2DEG;
+            float endAngle = (baseAngle + spread * 0.5f) * RAD2DEG;
+            DrawCircleSectorLines(e.position, e.shootRange, startAngle, endAngle, 24, borderCol);
+            DrawCircleSector(e.position, e.shootRange, startAngle, endAngle, 24, fillColor);
+            DrawCircleSector(e.position, e.shootRange * pct, startAngle, endAngle, 24, activeFillColor);
+        }
+        else if (e.bossPattern == 2) { // VARREDURA (Sweep)
+            float startAngle = (baseAngle - 0.8f) * RAD2DEG;
+            float endAngle = (baseAngle + 0.8f) * RAD2DEG;
+            DrawCircleSectorLines(e.position, e.shootRange, startAngle, endAngle, 24, borderCol);
+            DrawCircleSector(e.position, e.shootRange, startAngle, endAngle, 24, fillColor);
+            DrawCircleSector(e.position, e.shootRange * pct, startAngle, endAngle, 24, activeFillColor);
+        }
+        else if (e.bossPattern == 3) { // METRALHAR (Rectangle)
+            float width = e.radius * 3.5f;
+            float length = e.shootRange;
+            DrawRotatedRectangle(e.position, width, length, baseAngle, borderCol, true);
+            DrawRotatedRectangle(e.position, width, length, baseAngle, fillColor, false);
+            DrawRotatedRectangle(e.position, width, length * pct, baseAngle, activeFillColor, false);
+        }
+        else { // ANEL 360 (Circle)
+            float maxR = e.shootRange * 0.8f;
+            DrawCircleLines((int)e.position.x, (int)e.position.y, maxR, borderCol);
+            DrawCircleV(e.position, maxR, fillColor);
+            DrawCircleV(e.position, maxR * pct, activeFillColor);
+        }
+    }
+    else {
+        int role = e.combatRole();
+        if (role == 3) { // Brutamonte lunge (Rectangle)
+            float width = e.radius * 2.8f;
+            float length = e.speed * 3.0f * 0.32f; // dash distance
+            if (length < 150.0f) length = 150.0f; // min length
+            DrawRotatedRectangle(e.position, width, length, baseAngle, borderCol, true);
+            DrawRotatedRectangle(e.position, width, length, baseAngle, fillColor, false);
+            DrawRotatedRectangle(e.position, width, length * pct, baseAngle, activeFillColor, false);
+        }
+        else { // Normal circle around enemy
+            float maxR = e.radius * 1.8f;
+            DrawCircleLines((int)e.position.x, (int)e.position.y, maxR, borderCol);
+            DrawCircleV(e.position, maxR, fillColor);
+            DrawCircleV(e.position, maxR * pct, activeFillColor);
+        }
     }
 }
 
@@ -90,12 +157,18 @@ static void drawEliteAffix(const Enemy& e) {
 }
 
 void Enemy::render() const {
+    float gt = (float)GetTime();
+    if (!g_voxelCapture) {
+        // Boss aura e telegraphs valem para sprite E fallback (sem vazar na voxelizacao)
+        if (isBoss()) renderBossAura();
+        renderDangerTelegraph(*this, gt);
+    }
+
     // ── SPRITE PIXEL-ART (substitui o desenho por formas) ────────────────────
     SpriteBank& sb = SpriteBank::get();
     int et = (int)type;
     if (sb.ready && et >= 0 && et < SpriteBank::NUM_ENEMY_TYPES &&
         sb.enemy[et][0].id != 0) {
-        float gt    = (float)GetTime();
         int   frame = ((int)(gt * 3.5f + position.x * 0.04f)) % SpriteBank::ENEMY_FRAMES;
         if (frame < 0) frame = 0;
         Texture2D tx = sb.enemy[et][frame];
@@ -118,74 +191,6 @@ void Enemy::render() const {
         if (evolveFlash > 0.0f)
             DrawCircle((int)position.x, (int)position.y, radius*2.5f,
                        ColorAlpha(WHITE, (evolveFlash/0.8f)*0.45f));
-
-        // Boss: aura épica de fase + coroa de pips + partículas de carregamento
-        if (isBoss()) renderBossAura();
-
-        // ── DANGER ZONE (Hades/FFXIV style) ──────────────────────────────────
-        if (telegraphTimer > 0.0f || (isBoss() && bossAtkTimer > 0.0f && bossAtkTimer <= 0.5f)) {
-            float pct = isBoss() ? (1.0f - (bossAtkTimer / 0.5f)) : (1.0f - (telegraphTimer / telegraphMax));
-            if (pct < 0.0f) pct = 0.0f;
-            if (pct > 1.0f) pct = 1.0f;
-
-            Color warnColor = { 220, 20, 20, 255 }; // Hades Red
-            Color fillColor = ColorAlpha(warnColor, 0.12f);
-            Color activeFillColor = ColorAlpha(warnColor, 0.28f);
-            float tp = 0.5f + 0.5f * std::sin(gt * 24.0f); // pulsating outline
-            Color borderCol = ColorAlpha(warnColor, 0.6f + tp * 0.3f);
-            float baseAngle = (shootDirection.x == 0.0f && shootDirection.y == 0.0f) ? 0.0f : std::atan2(shootDirection.y, shootDirection.x);
-
-            // Determine shape based on bossPattern or role
-            if (isBoss()) {
-                // Boss attack shapes
-                if (bossPattern == 1) { // LEQUE (Sector)
-                    float spread = 0.85f;
-                    float startAngle = (baseAngle - spread * 0.5f) * RAD2DEG;
-                    float endAngle = (baseAngle + spread * 0.5f) * RAD2DEG;
-                    DrawCircleSectorLines(position, shootRange, startAngle, endAngle, 24, borderCol);
-                    DrawCircleSector(position, shootRange, startAngle, endAngle, 24, fillColor);
-                    DrawCircleSector(position, shootRange * pct, startAngle, endAngle, 24, activeFillColor);
-                }
-                else if (bossPattern == 2) { // VARREDURA (Sweep)
-                    float startAngle = (baseAngle - 0.8f) * RAD2DEG;
-                    float endAngle = (baseAngle + 0.8f) * RAD2DEG;
-                    DrawCircleSectorLines(position, shootRange, startAngle, endAngle, 24, borderCol);
-                    DrawCircleSector(position, shootRange, startAngle, endAngle, 24, fillColor);
-                    DrawCircleSector(position, shootRange * pct, startAngle, endAngle, 24, activeFillColor);
-                }
-                else if (bossPattern == 3) { // METRALHAR (Rectangle)
-                    float width = radius * 3.5f;
-                    float length = shootRange;
-                    DrawRotatedRectangle(position, width, length, baseAngle, borderCol, true);
-                    DrawRotatedRectangle(position, width, length, baseAngle, fillColor, false);
-                    DrawRotatedRectangle(position, width, length * pct, baseAngle, activeFillColor, false);
-                }
-                else { // ANEL 360 (Circle)
-                    float maxR = shootRange * 0.8f;
-                    DrawCircleLines((int)position.x, (int)position.y, maxR, borderCol);
-                    DrawCircleV(position, maxR, fillColor);
-                    DrawCircleV(position, maxR * pct, activeFillColor);
-                }
-            }
-            else {
-                // Non-boss: Brutamonte lunge or regular shooter
-                int role = combatRole();
-                if (role == 3) { // Brutamonte lunge (Rectangle)
-                    float width = radius * 2.8f;
-                    float length = speed * 3.0f * 0.32f; // dash distance
-                    if (length < 150.0f) length = 150.0f; // min length
-                    DrawRotatedRectangle(position, width, length, baseAngle, borderCol, true);
-                    DrawRotatedRectangle(position, width, length, baseAngle, fillColor, false);
-                    DrawRotatedRectangle(position, width, length * pct, baseAngle, activeFillColor, false);
-                }
-                else { // Normal circle around enemy
-                    float maxR = radius * 1.8f;
-                    DrawCircleLines((int)position.x, (int)position.y, maxR, borderCol);
-                    DrawCircleV(position, maxR, fillColor);
-                    DrawCircleV(position, maxR * pct, activeFillColor);
-                }
-            }
-        }
 
         // Sombra no chao — só fantasmas/wraiths flutuam; zumbis andam no chao
         bool floaty = isFloating();
@@ -299,7 +304,7 @@ void Enemy::render() const {
     if (type == EnemyType::Boss) {
         // ── IRON-VIII BOSS — Massive Enforcer ───────────────────────────────
         // Phase 2 rage aura (extra rings + electrical crackle)
-        if (bossPhase == 2) {
+        if (bossPhase >= 2) {
             float rage = 0.5f + 0.5f * std::sin(walkAnimTimer * 8.0f);
             DrawCircleV(position, 90, ColorAlpha({255,80,0,255}, 0.06f + rage * 0.06f));
             DrawCircleV(position, 70, ColorAlpha({255,30,0,255}, 0.10f + rage * 0.08f));
@@ -313,8 +318,8 @@ void Enemy::render() const {
                            {px + std::cos(ang)*r2, py + std::sin(ang)*r2},
                            2.2f, ColorAlpha({255,150,0,255}, 0.7f + rage * 0.3f));
             }
-            // Phase 2 label
-            const char* p2tag = "!FASE 2!";
+            // Phase 2+ label
+            const char* p2tag = (bossPhase >= 3) ? "!FASE 3!" : "!FASE 2!";
             int p2w = MeasureText(p2tag, 11);
             DrawText(p2tag, (int)(px - p2w/2), (int)(py - radius - 50), 11,
                      ColorAlpha({255,100,0,255}, 0.7f + rage * 0.3f));
@@ -348,8 +353,8 @@ void Enemy::render() const {
         DrawCircleV({px-10,py+14},5,metal); DrawCircleV({px+10,py+14},5,metal);
 
         // TORSO — massive armored block
-        Color torsoBase = (bossPhase==2) ? Color{120,30,0,255} : Color{90,15,15,255};
-        Color torsoMain = (bossPhase==2) ? Color{220,60,0,255} : bodyColor;
+        Color torsoBase = (bossPhase>=2) ? Color{120,30,0,255} : Color{90,15,15,255};
+        Color torsoMain = (bossPhase>=2) ? Color{220,60,0,255} : bodyColor;
         DrawRectangle((int)(px-22),(int)(py-18),44,30,torsoBase);
         DrawRectangle((int)(px-20),(int)(py-17),40,28,torsoMain);
         // Chest division
@@ -357,18 +362,18 @@ void Enemy::render() const {
         // Ribs / internal skeleton lines
         for (int i=0;i<4;++i){
             float ry=py-12+i*7.0f;
-            Color ribCol = (bossPhase==2) ? ColorAlpha({255,120,0,255},0.5f) : ColorAlpha(metalLt,0.4f);
+            Color ribCol = (bossPhase>=2) ? ColorAlpha({255,120,0,255},0.5f) : ColorAlpha(metalLt,0.4f);
             DrawLineEx({px-18,ry},{px-2,ry},1.5f,ribCol);
             DrawLineEx({px+ 2,ry},{px+18,ry},1.5f,ribCol);
         }
         // Spine
         DrawRectangle((int)(px-2),(int)(py-17),4,28,{45,10,10,255});
         // Red energy core — pulses harder in phase 2
-        float coreSize = (bossPhase==2) ? 8.0f + 3.0f * std::sin(walkAnimTimer * 10.0f) : 6.0f;
-        Color coreCol  = (bossPhase==2) ? Color{255,80,0,255} : eyeGlow;
+        float coreSize = (bossPhase>=2) ? 8.0f + 3.0f * std::sin(walkAnimTimer * 10.0f) : 6.0f;
+        Color coreCol  = (bossPhase>=2) ? Color{255,80,0,255} : eyeGlow;
         DrawRectangle((int)(px-5),(int)(py-5),10,10,{30,5,5,255});
         DrawGlowCircle({px,py}, coreSize, coreCol, coreSize - 1.0f);
-        DrawCircleV({px,py},3, (bossPhase==2) ? Color{255,200,0,255} : RED);
+        DrawCircleV({px,py},3, (bossPhase>=2) ? Color{255,200,0,255} : RED);
 
         // SHOULDERS — heavy pauldrons
         DrawRectangle((int)(px-36),(int)(py-18),16,26,metal);
@@ -401,7 +406,7 @@ void Enemy::render() const {
         DrawRectangle((int)(px-12),(int)(py-47),24,5,metalLt);
         // T-VISOR — iconic red (Phase 2 = blazing orange double-scan)
         DrawRectangle((int)(px-12),(int)(py-38),24,8,{15,0,0,255});
-        if (bossPhase == 2) {
+        if (bossPhase >= 2) {
             float scanPulse = 0.6f + 0.4f * std::sin(walkAnimTimer * 12.0f);
             Color scanCol = {255, (unsigned char)(80 + (int)(scanPulse*60)), 0, 255};
             DrawGlowLine({px-11,py-36},{px+11,py-36},3.0f,scanCol);
@@ -731,7 +736,7 @@ void Enemy::renderKamikaze() const {
     DrawRectangle((int)(px-5),(int)(py-6),4,10,{60,5,0,255});
     DrawRectangle((int)(px+1),(int)(py-6),4,10,{60,5,0,255});
     DrawGlowCircle({px,py},5.0f,core,4.0f);
-    DrawCircleV({px,py},2.5f,ColorAlpha(lit,(unsigned char)(alpha*255)));
+    DrawCircleV({px,py},2.5f,ColorAlpha(lit,alpha));
 
     // Arms (reaching forward aggressively)
     DrawRectangle((int)(px-14),(int)(py-8),7,10,dark);
@@ -742,7 +747,7 @@ void Enemy::renderKamikaze() const {
     DrawRectangle((int)(px-3),(int)(py-17),6,8,{100,5,0,255});
     // Single large red sensor
     DrawGlowCircle({px,py-13},4.5f,core,4.0f);
-    DrawCircleV({px,py-13},2,ColorAlpha(WHITE,(unsigned char)(alpha*255)));
+    DrawCircleV({px,py-13},2,ColorAlpha(WHITE,alpha));
 
     // Countdown beep visual
     float blink = (flash > 0.0f) ? 1.0f : 0.0f;
@@ -928,7 +933,7 @@ void Enemy::renderBroodmother() const {
     float pulse = std::sin(walkAnimTimer * 2.0f);
     Color acidGreen  = {80,220,0,255};
     Color darkGreen  = {20,70,0,255};
-    Color phase2Col  = (bossPhase==2) ? Color{60,180,0,255} : bodyColor;
+    Color phase2Col  = (bossPhase>=2) ? Color{60,180,0,255} : bodyColor;
 
     if (!g_voxelCapture)   // sombra 2D fora da voxelizacao (viraria pedestal sob os pes)
         DrawEllipse((int)px, (int)(py + radius * 0.7f), radius * 1.2f, radius * 0.32f, ColorAlpha(BLACK,0.4f));
@@ -976,7 +981,7 @@ void Enemy::renderBroodmother() const {
     DrawCircleV({px-14,headY+16},2.5f,ColorAlpha(acidGreen,0.8f));
     DrawCircleV({px+14,headY+16},2.5f,ColorAlpha(acidGreen,0.8f));
 
-    if (bossPhase == 2)
+    if (bossPhase >= 2)
         DrawCircleLines((int)px,(int)py,radius+18,ColorAlpha(acidGreen,0.4f+pulse*0.3f));
 
     float barW = 60.0f, hpPct = health/maxHealth;
@@ -1014,12 +1019,12 @@ void Enemy::renderOmegaBoss() const {
     DrawCircleLines((int)px,(int)py,auraR,      ColorAlpha(omegaPurple,0.5f+std::fabs(pulse2)*0.4f));
 
     // Phase 2 rage
-    if (bossPhase == 2) {
+    if (bossPhase >= 2) {
         for (int r = 0; r < 3; ++r) {
             float rr = radius + 20.0f + r*18.0f + pulse2*5.0f;
             DrawCircleLines((int)px,(int)py,rr, ColorAlpha(omegaRed,0.25f+r*0.05f));
         }
-        const char* p2 = "!! OMEGA FASE 2 !!";
+        const char* p2 = (bossPhase >= 3) ? "!! OMEGA FASE 3 !!" : "!! OMEGA FASE 2 !!";
         int p2w = MeasureText(p2, 12);
         DrawText(p2,(int)(px-p2w/2),(int)(py-radius-70),12,ColorAlpha(omegaRed,0.8f+std::fabs(pulse2)*0.2f));
     }
@@ -1081,8 +1086,8 @@ void Enemy::renderOmegaBoss() const {
     DrawTriangle({px,headY-36},{px-12,headY-16},{px+12,headY-16},metalDark);
     DrawTriangle({px,headY-30},{px-8,headY-14},{px+8,headY-14},{60,0,90,255});
     // Eyes — dual-threat
-    Color eyeL = (bossPhase==2) ? omegaRed    : omegaPurple;
-    Color eyeR = (bossPhase==2) ? omegaGold   : omegaRed;
+    Color eyeL = (bossPhase>=2) ? omegaRed    : omegaPurple;
+    Color eyeR = (bossPhase>=2) ? omegaGold   : omegaRed;
     DrawGlowCircle({px-9,headY-3},7.0f,eyeL,6.0f);
     DrawGlowCircle({px+9,headY-3},7.0f,eyeR,6.0f);
     DrawCircleV({px-9,headY-3},3.5f,WHITE);
@@ -1127,8 +1132,9 @@ void Enemy::renderOrcCibernetico() const {
     Color eyeRed    = {255, 30, 0, 255};
     Color kronosCol = {255, 60, 0, 255};
 
-    DrawEllipse((int)px, (int)(py + radius * 0.75f),
-                radius * 1.2f, radius * 0.33f, ColorAlpha(BLACK, 0.4f));
+    if (!g_voxelCapture)
+        DrawEllipse((int)px, (int)(py + radius * 0.75f),
+                    radius * 1.2f, radius * 0.33f, ColorAlpha(BLACK, 0.4f));
 
     // Roar aura
     if (roarActive) {
@@ -1201,13 +1207,15 @@ void Enemy::renderOrcCibernetico() const {
                  {80, 200, 40, 255});
 
     // Elite / hit flash
-    if (isElite) drawEliteAffix(*this);
     if (hitFlashTimer > 0.0f)
         DrawCircleV(position, radius + 4, ColorAlpha(WHITE, 0.5f));
 
-    float barW = 52.0f, hpPct = health / maxHealth;
-    Color hpCol = hpPct > 0.5f ? Color{0, 220, 80, 255} : hpPct > 0.25f ? YELLOW : RED;
-    DrawHealthBar({px, py - radius - 18}, hpPct, barW, 5, hpCol);
+    if (!g_voxelCapture) {
+        if (isElite) drawEliteAffix(*this);
+        float barW = 52.0f, hpPct = health / maxHealth;
+        Color hpCol = hpPct > 0.5f ? Color{0, 220, 80, 255} : hpPct > 0.25f ? YELLOW : RED;
+        DrawHealthBar({px, py - radius - 18}, hpPct, barW, 5, hpCol);
+    }
 }
 
 void Enemy::renderPaladinCorrompido() const {
@@ -1221,8 +1229,9 @@ void Enemy::renderPaladinCorrompido() const {
     Color eyePurple = {200, 80, 255, 255};
     Color swordGlw  = {140, 0, 220, 255};
 
-    DrawEllipse((int)px, (int)(py + radius * 0.75f),
-                radius * 1.0f, radius * 0.28f, ColorAlpha(BLACK, 0.35f));
+    if (!g_voxelCapture)
+        DrawEllipse((int)px, (int)(py + radius * 0.75f),
+                    radius * 1.0f, radius * 0.28f, ColorAlpha(BLACK, 0.35f));
 
     // Purple corruption aura
     float pulse = 0.5f + 0.5f * std::sin(walkAnimTimer * 3.5f);
@@ -1293,13 +1302,15 @@ void Enemy::renderPaladinCorrompido() const {
         DrawCircleV(position, radius + 6, ColorAlpha(purpleGlw, 0.3f));
     }
 
-    if (isElite) drawEliteAffix(*this);
     if (hitFlashTimer > 0.0f)
         DrawCircleV(position, radius + 4, ColorAlpha(WHITE, 0.5f));
 
-    float barW = 40.0f, hpPct = health / maxHealth;
-    Color hpCol = hpPct > 0.5f ? Color{0, 220, 80, 255} : hpPct > 0.25f ? YELLOW : RED;
-    DrawHealthBar({px, py - radius - 16}, hpPct, barW, 5, hpCol);
+    if (!g_voxelCapture) {
+        if (isElite) drawEliteAffix(*this);
+        float barW = 40.0f, hpPct = health / maxHealth;
+        Color hpCol = hpPct > 0.5f ? Color{0, 220, 80, 255} : hpPct > 0.25f ? YELLOW : RED;
+        DrawHealthBar({px, py - radius - 16}, hpPct, barW, 5, hpCol);
+    }
 }
 
 void Enemy::renderUndeadEnforcer() const {
@@ -1313,8 +1324,9 @@ void Enemy::renderUndeadEnforcer() const {
     Color purpleNecro = {160, 0, 240, 255};
     Color eyeRed   = {255, 30, 0, 255};
 
-    DrawEllipse((int)px, (int)(py + radius * 0.7f),
-                radius * 1.0f, radius * 0.28f, ColorAlpha(BLACK, 0.32f));
+    if (!g_voxelCapture)
+        DrawEllipse((int)px, (int)(py + radius * 0.7f),
+                    radius * 1.0f, radius * 0.28f, ColorAlpha(BLACK, 0.32f));
 
     // Necromantic glow (joints)
     float necPulse = 0.4f + 0.6f * std::sin(walkAnimTimer * 4.0f);
@@ -1393,13 +1405,15 @@ void Enemy::renderUndeadEnforcer() const {
     DrawRectangle((int)(px - 4), (int)(py - 10), 8, 3, {45, 35, 25, 255});
     DrawRectangle((int)(px - 2), (int)(py - 9), 4, 2, bone);
 
-    if (isElite) drawEliteAffix(*this);
     if (hitFlashTimer > 0.0f)
         DrawCircleV(position, radius + 4, ColorAlpha(purpleNecro, 0.65f));
 
-    float barW = 32.0f, hpPct = health / maxHealth;
-    Color hpCol = hpPct > 0.5f ? Color{0, 220, 80, 255} : hpPct > 0.25f ? YELLOW : RED;
-    DrawHealthBar({px, py - radius - 14}, hpPct, barW, 4, hpCol);
+    if (!g_voxelCapture) {
+        if (isElite) drawEliteAffix(*this);
+        float barW = 32.0f, hpPct = health / maxHealth;
+        Color hpCol = hpPct > 0.5f ? Color{0, 220, 80, 255} : hpPct > 0.25f ? YELLOW : RED;
+        DrawHealthBar({px, py - radius - 14}, hpPct, barW, 4, hpCol);
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1665,7 +1679,7 @@ void Enemy::renderPoltergeistBoss() const {
     DrawGlowCircle({px + 10, py - 8}, 6.0f, {200, 100, 255, bodyA}, 4.0f);
 
     // Phase 2 ring
-    if (bossPhase == 2) {
+    if (bossPhase >= 2) {
         DrawCircleLines((int)px, (int)py, radius + 8 + pulse*5,
                         ColorAlpha({180,0,255,255}, 0.5f + pulse*0.4f));
     }

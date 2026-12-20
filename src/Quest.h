@@ -16,10 +16,12 @@ struct Quest {
     std::string title;
     std::string description;
     std::string npcOwner;  // nome do NPC que da a quest
-    QuestType   type       = QuestType::Kill;
-    int         target     = 5;
-    int         current    = 0;
-    bool        active     = true;
+    QuestType   type            = QuestType::Kill;
+    int         target          = 5;
+    int         current         = 0;
+    int         targetEnemyType = -1; // -1 = any enemy / boss depending on type
+    int         targetZoneId    = -1; // -1 = any zone
+    bool        active          = true;
     bool        completed  = false;
     bool        rewardGiven= false;
     float       rewardHP   = 0.0f;

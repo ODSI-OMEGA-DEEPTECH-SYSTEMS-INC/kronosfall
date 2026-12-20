@@ -1,7 +1,9 @@
 #include "Achievement.h"
 #include "Player.h"
 #include "AudioManager.h"
+#include "SteamIntegration.h"
 #include <cmath>
+#include <cstdint>
 #include <algorithm>
 
 static Achievement makeAch(const char* id, const char* title, const char* desc,
@@ -19,6 +21,9 @@ static Achievement makeAch(const char* id, const char* title, const char* desc,
 
 void AchievementSystem::init() {
     achievements.clear();
+    popupQueue.clear();
+    popupTimer       = 0.0f;
+    visitedZonesMask = 0;
 
     // Kill milestones
     achievements.push_back(makeAch("kill_1",     "Primeiro Sangue",     "Eliminar 1 inimigo",       "[X]",  1,     50,   20));
@@ -82,18 +87,60 @@ Achievement* AchievementSystem::findById(const std::string& id) {
     return nullptr;
 }
 
+int AchievementSystem::countBits(int mask) {
+    uint32_t m = static_cast<uint32_t>(mask);
+    int count = 0;
+    while (m) {
+        m &= (m - 1);
+        ++count;
+    }
+    return count;
+}
+
+std::vector<std::string> AchievementSystem::getUnlockedIds() const {
+    std::vector<std::string> ids;
+    for (const auto& a : achievements) {
+        if (a.unlocked) ids.push_back(a.id);
+    }
+    return ids;
+}
+
+void AchievementSystem::restoreUnlockedIds(const std::vector<std::string>& ids) {
+    for (const auto& id : ids) {
+        Achievement* a = findById(id);
+        if (a) {
+            a->unlocked = true;
+            a->progress = a->requirement;
+        }
+    }
+}
+
+void AchievementSystem::setVisitedZonesMask(int mask) {
+    visitedZonesMask = mask;
+    Achievement* za = findById("zone_all");
+    if (za && !za->unlocked) {
+        za->progress = std::min(countBits(visitedZonesMask), za->requirement);
+    }
+}
+
 void AchievementSystem::unlock(const std::string& id) {
     Achievement* a = findById(id);
     if (!a || a->unlocked) return;
     a->unlocked     = true;
     a->displayTimer = 4.0f;
-    popupText  = std::string("[CONQUISTA] ") + a->icon + " " + a->title;
-    popupTimer = 4.0f;
-    popupColor = {255, 200, 0, 255};
-    if (playerPtr) {
-        playerPtr->xp       += a->rewardXP;
-        playerPtr->credits  += a->rewardCredits;
+    PopupEntry entry;
+    entry.text     = std::string("[CONQUISTA] ") + a->icon + " " + a->title;
+    entry.color    = {255, 200, 0, 255};
+    entry.duration = 4.0f;
+    popupQueue.push_back(entry);
+    if (popupQueue.size() == 1) {
+        popupTimer = entry.duration;
     }
+    if (playerPtr) {
+        playerPtr->addXP(a->rewardXP);
+        playerPtr->credits += a->rewardCredits;
+    }
+    SteamIntegration::unlockAchievement(a->id);
     if (audioPtr) audioPtr->playAchievement();
 }
 
@@ -105,34 +152,49 @@ void AchievementSystem::checkProgress(const std::string& id, int value) {
 }
 
 void AchievementSystem::update(float dt) {
-    if (popupTimer > 0.0f) popupTimer -= dt;
+    if (!popupQueue.empty()) {
+        popupTimer -= dt;
+        if (popupTimer <= 0.0f) {
+            popupQueue.pop_front();
+            popupTimer = popupQueue.empty() ? 0.0f : popupQueue.front().duration;
+        }
+    } else {
+        popupTimer = 0.0f;
+    }
 }
 
 void AchievementSystem::renderPopup(int screenW, int screenH) const {
-    if (popupTimer <= 0.0f || popupText.empty()) return;
+    (void)screenH;
+    if (popupQueue.empty() || popupTimer <= 0.0f) return;
+    const PopupEntry& entry = popupQueue.front();
+    if (entry.text.empty()) return;
+
+    const float dur = entry.duration > 0.0f ? entry.duration : 4.0f;
+    const float elapsed = dur - popupTimer;
 
     float alpha = 1.0f;
     if (popupTimer < 0.5f) alpha = popupTimer / 0.5f;
-    if (4.0f - popupTimer < 0.2f) alpha = (4.0f - popupTimer) / 0.2f;
+    if (elapsed < 0.2f) alpha = elapsed / 0.2f;
+    alpha = std::max(0.0f, std::min(1.0f, alpha));
 
     // Slide in from right
     float slideX = 0.0f;
-    if (4.0f - popupTimer < 0.3f) {
-        float t = (4.0f - popupTimer) / 0.3f;
+    if (elapsed < 0.3f) {
+        float t = elapsed / 0.3f;
         slideX = (1.0f - t) * 300.0f;
     }
 
-    const char* txt = popupText.c_str();
+    const char* txt = entry.text.c_str();
     int tw  = MeasureText(txt, 14);
     int bw  = tw + 24;
     int bh  = 32;
     int bx  = screenW - bw - 10 + (int)slideX;
-    int by  = 50;
+    int by  = 292; // below Quest HUD (y=102..286), above Minimap
 
     DrawRectangle(bx, by, bw, bh, ColorAlpha({10, 20, 10, 255}, 0.92f * alpha));
     DrawRectangleLinesEx({(float)bx,(float)by,(float)bw,(float)bh}, 2.0f,
-                         ColorAlpha(popupColor, 0.95f * alpha));
-    DrawText(txt, bx + 12, by + 9, 14, ColorAlpha(popupColor, alpha));
+                         ColorAlpha(entry.color, 0.95f * alpha));
+    DrawText(txt, bx + 12, by + 9, 14, ColorAlpha(entry.color, alpha));
 }
 
 void AchievementSystem::onKill(int totalKills) {
@@ -179,14 +241,10 @@ void AchievementSystem::onZoneVisited(int zoneId) {
     if (zoneId >= 4) checkProgress("zone_dark", 1);
     if (zoneId == 10) checkProgress("zone_inferno", 1);
 
-    // Count distinct zones by tracking highest
-    Achievement* za = findById("zone_all");
-    if (za && !za->unlocked) {
-        if (zoneId + 1 > za->progress) {
-            za->progress = zoneId + 1;
-            if (za->progress >= za->requirement) unlock("zone_all");
-        }
+    if (zoneId >= 0 && zoneId < 31) {
+        visitedZonesMask |= (1 << zoneId);
     }
+    checkProgress("zone_all", countBits(visitedZonesMask));
 }
 
 void AchievementSystem::onPlaytime(float minutes) {

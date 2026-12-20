@@ -388,7 +388,9 @@ void ShopSystem::render(int playerCredits, int screenW, int screenH) const {
     Rectangle closeBtn = {(float)(screenW/2+20), (float)(panY+panH-58),150,32};
     bool buyHover   = CheckCollisionPointRec(mousePos, buyBtn);
     bool closeHover = CheckCollisionPointRec(mousePos, closeBtn);
-    bool canBuy = (selected>=0 && selected<(int)items.size() && playerCredits>=items[selected].price);
+    bool canBuy = (selected >= 0 && selected < (int)items.size() &&
+                   (playerCredits >= items[selected].price ||
+                    (items[selected].isCosmetic && ownsCosmetic(items[selected].cosmeticColor))));
     Color buyCol = canBuy ? (buyHover?Color{0,255,150,255}:Color{0,210,120,255}) : Color{90,90,90,255};
     DrawRectangleRec(buyBtn, ColorAlpha(buyCol, buyHover?0.35f:0.20f));
     DrawRectangleLinesEx(buyBtn, buyHover?2.5f:1.5f, buyCol);
@@ -470,25 +472,67 @@ bool ShopSystem::handleMouse(Vector2 m, bool clicked, int screenW, int screenH,
 //  tryBuy â€” tenta comprar item selecionado
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+bool ShopSystem::ownsCosmetic(Color c) const {
+    for (const Color& owned : ownedCosmetics) {
+        if (owned.r == c.r && owned.g == c.g && owned.b == c.b && owned.a == c.a)
+            return true;
+    }
+    return false;
+}
+
+std::vector<std::string> ShopSystem::getOwnedCosmeticIds() const {
+    std::vector<std::string> out;
+    out.reserve(ownedCosmetics.size());
+    for (const Color& c : ownedCosmetics) {
+        out.push_back(std::to_string(c.r) + "," + std::to_string(c.g) + "," +
+                      std::to_string(c.b) + "," + std::to_string(c.a));
+    }
+    return out;
+}
+
+void ShopSystem::restoreOwnedCosmetics(const std::vector<std::string>& ids) {
+    ownedCosmetics.clear();
+    for (const std::string& id : ids) {
+        try {
+            size_t p1 = id.find(',');
+            size_t p2 = (p1 == std::string::npos) ? std::string::npos : id.find(',', p1 + 1);
+            size_t p3 = (p2 == std::string::npos) ? std::string::npos : id.find(',', p2 + 1);
+            if (p1 == std::string::npos || p2 == std::string::npos || p3 == std::string::npos)
+                continue;
+            int r = std::stoi(id.substr(0, p1));
+            int g = std::stoi(id.substr(p1 + 1, p2 - p1 - 1));
+            int b = std::stoi(id.substr(p2 + 1, p3 - p2 - 1));
+            int a = std::stoi(id.substr(p3 + 1));
+            if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255 || a < 0 || a > 255)
+                continue;
+            Color c{static_cast<unsigned char>(r), static_cast<unsigned char>(g),
+                    static_cast<unsigned char>(b), static_cast<unsigned char>(a)};
+            if (!ownsCosmetic(c)) ownedCosmetics.push_back(c);
+        } catch (...) {
+        }
+    }
+}
+
 bool ShopSystem::tryBuy(int& playerCredits, Equipment& outEquip, Item& outItem,
                         bool& gotEquip, bool& gotCosmetic, Color& cosmeticOut) {
     if (!open) return false;
     if (selected < 0 || selected >= (int)items.size()) return false;
 
     const ShopItem& si = items[selected];
-    if (playerCredits < si.price) return false;
 
-    // Cosmetico ja comprado: bloqueia recompra (avisa em vez de cobrar)
-    if (si.isCosmetic) {
-        for (const Color& c : ownedCosmetics) {
-            if (c.r == si.cosmeticColor.r && c.g == si.cosmeticColor.g &&
-                c.b == si.cosmeticColor.b && c.a == si.cosmeticColor.a) {
-                buyMsg      = "Ja possuido: " + si.name;
-                buyMsgTimer = 2.0f;
-                return false;
-            }
-        }
+    // Already-owned cosmetic: re-equip for FREE (no double charge)
+    if (si.isCosmetic && ownsCosmetic(si.cosmeticColor)) {
+        gotEquip         = false;
+        gotCosmetic      = true;
+        cosmeticOut      = si.cosmeticColor;
+        hasCosmeticColor = true;
+        playerColor      = si.cosmeticColor;
+        buyMsg           = "Reequipado: " + si.name;
+        buyMsgTimer      = 2.0f;
+        return true;
     }
+
+    if (playerCredits < si.price) return false;
 
     playerCredits -= si.price;
 

@@ -147,8 +147,15 @@ public:
     std::string lastPassive;
 
     // ── Hack Tree (skill tree de perks) ──
-    int      skillPoints = 0;   // 1 por level-up; gasta na arvore (tecla X)
+    int      skillPoints = 0;   // 1 por level-up (capped at PERK_COUNT); gasta na arvore (tecla X)
     uint32_t perkMask    = 0;   // bits dos perks comprados (SkillTree::bit)
+    float    iFramesTimer = 0.0f; // brief invulnerability after taking a hit
+    float    cdEvoMult    = 1.0f; // cooldown reductions from evolution levels (persisted V8)
+    float    cdFusionMult = 1.0f; // cooldown reductions from PlasmaCell fusion (persisted V8)
+    bool     hasCosmeticColor = false; // for quick access / persistence
+    float    getCritChance() const;
+    float    getVampirism() const;
+    bool     justLanded = false; // true on frame when airborne -> grounded transition occurs
 
     // Player speech / dialogue
     PlayerSpeech speech;
@@ -202,6 +209,7 @@ public:
     void  increaseBaseDefense(float amount);
     void  refreshSkillVectors();   // recalcula dano/alcance/cooldown das skills (idempotente)
     void  equipItem(const Equipment& equip);
+    void  applyEquipmentStats();
     void  drawEquipment() const;
     float getEffectiveDamage() const;
     bool  useInventoryItem(int index);
@@ -212,7 +220,6 @@ public:
 
 private:
     void  levelUp();
-    void  applyEquipmentStats();
     float baseSpeed        = 250.0f;
     float baseMaxHealth    = 100.0f;
     float baseAttackDamage = 25.0f;
@@ -222,8 +229,6 @@ private:
     std::vector<float> baseSkillDamage;  // dano base das skills (p/ aplicar skillPower idempotente)
     std::vector<float> baseSkillRange;    // alcance base das skills (perks recomputam dos originais)
     std::vector<float> baseSkillCool;     // cooldown base das skills (idem)
-    float cdEvoMult = 1.0f;               // reducoes de cooldown por evolucao (lv 10/25/40/60)
-    float cdFusionMult = 1.0f;            // reducoes de cooldown por fusao PlasmaCell (persistente)
 
     // Render de corpo por classe (formatos distintos)
     Color accentNow() const;  // accent considerando overload/escudo

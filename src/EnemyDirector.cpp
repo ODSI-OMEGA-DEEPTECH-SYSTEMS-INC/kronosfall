@@ -15,7 +15,7 @@ void EnemyDirector::observe(float dt, Vector2 playerPos, float playerHP,
     lastPlayerPos = playerPos;
 
     // dano sofrido (so quedas de HP contam; cura nao vira dano negativo)
-    if (playerHP < lastHP) prof.damageTaken += (lastHP - playerHP);
+    if (playerHP < lastHP) dmgAccum += (lastHP - playerHP);
     lastHP = playerHP;
 
     windowTimer += dt;
@@ -23,7 +23,7 @@ void EnemyDirector::observe(float dt, Vector2 playerPos, float playerHP,
 
     int   kills = killsTotal - lastKills;
     float kpm   = (float)kills * (60.0f / WINDOW);
-    float dpm   = prof.damageTaken * (60.0f / WINDOW);
+    float dpm   = dmgAccum * (60.0f / WINDOW);
 
     // medias moveis: a IA muda de opiniao devagar, senao vira ioio
     prof.killSpeed   = prof.killSpeed   * 0.6f + kpm * 0.4f;
@@ -40,7 +40,7 @@ void EnemyDirector::observe(float dt, Vector2 playerPos, float playerHP,
         if (prof.adaptLevel > 0) prof.adaptLevel--;
     }
 
-    prof.damageTaken = 0.0f;
+    dmgAccum         = 0.0f;
     moveAccum        = 0.0f;
     lastKills        = killsTotal;
     windowTimer      = 0.0f;

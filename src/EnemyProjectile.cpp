@@ -3,10 +3,15 @@
 #include <raymath.h>
 #include <cmath>
 
-EnemyProjectile::EnemyProjectile(Vector2 start, Vector2 dir, float dmg, float spd, Color col)
-    : position(start), damage(dmg), speed(spd), color(col) {
+EnemyProjectile::EnemyProjectile(Vector2 start, Vector2 dir, float dmg, float spd, Color col, float maxRng)
+    : position(start), speed(spd), damage(dmg), maxRange(maxRng > 0.0f ? maxRng : 420.0f), color(col) {
     float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-    if (len > 0.0f) velocity = {dir.x / len * speed, dir.y / len * speed};
+    if (len > 0.0001f) {
+        velocity = {dir.x / len * speed, dir.y / len * speed};
+    } else {
+        velocity = {0.0f, 0.0f};
+        active = false;
+    }
 }
 
 void EnemyProjectile::update(float dt) {

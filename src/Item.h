@@ -55,8 +55,10 @@ enum class ItemType {
     OmegaWeapon,    // arma maxima — +120 dmg +100 range (0.01% drop)
     VoidCrown,      // capacete lendario — +300 HP +40 def
     InfinityCore,   // acessorio — XP x2 permanente
-    DragonSlayer    // espada epica — +100 dmg, boss +50% dmg
+    DragonSlayer,   // espada epica — +100 dmg, boss +50% dmg
+    COUNT
 };
+static constexpr int ITEM_TYPE_COUNT = static_cast<int>(ItemType::COUNT);
 
 // Rarity tier for visual distinction — 6 tiers (Diablo-style)
 enum class ItemRarity {
@@ -100,6 +102,7 @@ struct Item {
     int         affixCount     = 0;     // quantos afixos rolaram
 
     void rollAffixes();                 // gera afixos por raridade e compõe o nome
+    void initFromType(ItemType t);      // sets canonical name, color, value, radius, default rarity
 
     static Item createRandom(Vector2 pos);
     static Item createCredits(Vector2 pos, int amount);

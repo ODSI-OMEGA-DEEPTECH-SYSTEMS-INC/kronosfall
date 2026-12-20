@@ -107,6 +107,7 @@ struct Building {
     float        healRate     = 3.f;    // seconds between heals
     float        healRadius   = 120.f;
     float        healAmount   = 15.f;
+    bool         healReady    = false;  // latched when healTimer triggers; consumed once
 
     // Visual animation
     float        animTimer    = 0.f;
@@ -147,6 +148,8 @@ public:
     int  menuCellAt(Vector2 screenMouse, int screenW, int screenH) const;
 
     void healPlayerIfNear(Vector2 playerPos, float& playerHealth, float playerMaxHealth);
+    int  totalQueuedSoldiers() const;
+    int  totalQueuedTanks() const;
     int  collectCredits();       // returns credits generated this frame
     int  collectMaterials();     // returns metal scraps generated
 
@@ -190,6 +193,7 @@ public:
         float   damage;
         Color   color;
         float   speed;
+        float   range = 380.f;
     };
     std::vector<PendingShot> pendingShots;
 

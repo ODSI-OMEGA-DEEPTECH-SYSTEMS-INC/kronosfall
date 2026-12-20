@@ -286,7 +286,7 @@ void Game::generateLevelUpChoices() {
         { "+25 Velocidade",    "Motores de combate ativados",   2, 25.0f },
         { "+12% Armadura",     "Blindagem ceramica implantada", 3, 12.0f },
         { "+35 Alcance",       "Mira laser estendida",          4, 35.0f },
-        { "+20 HP + 8 Dano",   "Upgrade hibrido de combate",   0, 20.0f },
+        { "+20 HP + 8 Dano",   "Upgrade hibrido de combate",   5, 20.0f },
     };
     const int poolSize = 11;
     int picked[3] = {-1,-1,-1};
@@ -319,6 +319,11 @@ void Game::applyLevelUpChoice(int idx) {
         case 2: player.increaseBaseSpeed(c.bonusAmount); break;
         case 3: player.increaseBaseDefense(c.bonusAmount); break;
         case 4: player.increaseBaseAttackRange(c.bonusAmount); break;
+        case 5: // Hybrid: +20 HP + 8 Damage
+            player.increaseBaseMaxHP(20.0f);
+            player.increaseBaseAttackDamage(8.0f);
+            player.health = player.maxHealth;
+            break;
     }
     particles.spawnLevelUp(player.position);
 }
@@ -328,21 +333,20 @@ void Game::applyEvolutionPath(int pathIdx) {
     if (pathIdx<0||pathIdx>2) pathIdx=1;
     player.evolutionPath = static_cast<EvolutionPath>(pathIdx+1);
     player.evolutionTier++;
+    // Recompute derived stats idempotently from base + evolutionPath (no direct *= drift!)
+    player.applyEquipmentStats();
     switch (pathIdx) {
         case 0:
-            player.attackDamage *= 1.30f;
             showStoryBanner("CYBORG SOLDIER","Implantes de combate ativados. +30% Dano.",4.0f);
             triggerPlayerSpeech("Implantes instalados. Dano aumentado.",4.0f);
             break;
         case 1:
-            player.speed *= 1.40f;
-            showStoryBanner("HACKER FANTASMA","Protocolos de infiltracao ativados. +40% Velocidade.",4.0f);
+            showStoryBanner("HACKER FANTASMA","Protocolos de infiltracao ativados. +40% Vel, +15% XP.",4.0f);
             triggerPlayerSpeech("Modo fantasma ativado. Sou mais rapido.",4.0f);
             break;
         case 2:
-            player.maxHealth *= 1.50f;
             player.health = player.maxHealth;
-            showStoryBanner("EXECUTOR OMEGA","Blindagem maxima instalada. +50% HP.",4.0f);
+            showStoryBanner("EXECUTOR OMEGA","Blindagem maxima instalada. +50% HP, +10% Dano.",4.0f);
             triggerPlayerSpeech("Armadura omega. Sou imparavel.",4.0f);
             break;
     }
@@ -404,9 +408,9 @@ void Game::drawEvolutionScreen() const {
     const char* ttl="PONTO DE EVOLUCAO";
     DrawText(ttl,screenWidth/2-MeasureText(ttl,32)/2,screenHeight/2-170,32,ColorAlpha(Cp,sc));
     struct EP { const char* name; const char* desc; Color col; } paths[3]={
-        {"SOLDADO CYBORG",   "+HP +Defesa +Armadura",   {0,200,255,255}},
-        {"HACKER FANTASMA",  "+Vel +Dano +Alcance",     {0,255,120,255}},
-        {"EXECUTOR OMEGA","MAXIMO HP",               {255,80,0,255}},
+        {"SOLDADO CYBORG",   "+30% Dano",               {0,200,255,255}},
+        {"HACKER FANTASMA",  "+40% Vel  +15% XP",       {0,255,120,255}},
+        {"EXECUTOR OMEGA",   "+50% HP  +10% Dano",      {255,80,0,255}},
     };
     const char* keys[3]={"[A]","[S]","[D]"};
     int cW=210,cH=140,gap=24;

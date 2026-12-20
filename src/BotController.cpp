@@ -84,6 +84,11 @@ void BotController::updateStuckTracking(Vector2 currentPos, float dt) {
     // tempo todo. O bot vivia em "escape", nunca engajava (0 abates) e o
     // relatorio acusava travamento sem haver travamento nenhum.
     // Agora a medida e por JANELA DE TEMPO: distancia acumulada em 0,5 s.
+    if (!hasLastPos) {
+        lastPos    = currentPos;
+        hasLastPos = true;
+        return;
+    }
     stuckAccum += Vector2Distance(currentPos, lastPos);
     lastPos     = currentPos;
     stuckSample += dt;
@@ -137,8 +142,8 @@ Vector2 BotController::computePathDir(Vector2 from, Vector2 to) {
         lastPathTarget = to;
         cachedPath.clear();
 
-        int pgx = (int)(from.x / TS), pgy = (int)(from.y / TS);
-        int tgx = (int)(to.x   / TS), tgy = (int)(to.y   / TS);
+        int pgx = (int)std::floor(from.x / TS), pgy = (int)std::floor(from.y / TS);
+        int tgx = (int)std::floor(to.x   / TS), tgy = (int)std::floor(to.y   / TS);
         int ox  = pgx - R, oy = pgy - R;             // tile de mundo na celula (0,0)
 
         // alvo clampeado para dentro da janela
@@ -497,28 +502,6 @@ BotController::BotDecision BotController::update(
         if (playerHP <= 0.0f && autoTest) return dec;
     }
 
-    // ── PRIORIDADE 0: desvio de telegraph (DANGER ZONE Hades-style) ────────────
-    // Game preenche dangerZones com os shapes ativos (espelho exato do render).
-    // Se o jogador estiver DENTRO de uma zona, sair dela passa na frente de
-    // qualquer outro estado da FSM. Antes o bot tankava parado os ataques
-    // pesados de boss — e qualquer aumento de dificuldade quebrava o autotest.
-    if (!dangerZones.empty()) {
-        Vector2 escape = {0, 0};
-        if (findDangerEscape(playerPos, escape)) {
-            dec.shouldMove        = true;
-            dec.moveTarget        = escape;
-            dec.shouldMeleeAttack = false;
-            dec.currentState      = BotState::FleeFromDanger;
-            if (!wasInDanger) {
-                dangersZones++;
-                addLog("Desvio de zona de perigo (telegraph)");
-            }
-            wasInDanger = true;
-            return dec;
-        }
-    }
-    wasInDanger = false;
-
     // ── Stagnation detection (no kills + no zone advance for 2 min) ──────────
     stagnationTimer += dt;
     if (stagnationTimer >= 120.0f) {
@@ -559,6 +542,69 @@ BotController::BotDecision BotController::update(
             areasExplored = std::min(areasExplored + 1, 4);
         }
     }
+
+    // ── PRIORIDADE 0: desvio de telegraph (DANGER ZONE Hades-style) ────────────
+    // Game preenche dangerZones com os shapes ativos (espelho exato do render).
+    // Se o jogador estiver DENTRO de uma zona, sair dela passa na frente de
+    // qualquer outro estado da FSM. Antes o bot tankava parado os ataques
+    // pesados de boss — e qualquer aumento de dificuldade quebrava o autotest.
+    if (!dangerZones.empty()) {
+        Vector2 escape = {0, 0};
+        if (findDangerEscape(playerPos, escape)) {
+            // Mantem rastreio de preso mesmo desviando de telegraph
+            updateStuckTracking(playerPos, dt);
+            // Evita andar reto contra uma parede durante a fuga
+            if (wallQuery) {
+                Vector2 escDir  = safeNormalize({escape.x - playerPos.x, escape.y - playerPos.y});
+                float   escDist = Vector2Distance(playerPos, escape);
+                auto pathClear = [&](Vector2 dst) {
+                    if (wallQuery(dst)) return false;
+                    Vector2 mid = {(playerPos.x + dst.x) * 0.5f, (playerPos.y + dst.y) * 0.5f};
+                    return !wallQuery(mid);
+                };
+                if (!pathClear(escape)) {
+                    float baseA = std::atan2(escDir.y, escDir.x);
+                    bool found = false;
+                    static const float offsets[] = {
+                        0.52f, -0.52f, 1.05f, -1.05f, 1.57f, -1.57f,
+                        2.09f, -2.09f, 2.62f, -2.62f, 3.14159f
+                    };
+                    for (float off : offsets) {
+                        Vector2 cand = {playerPos.x + std::cos(baseA + off) * escDist,
+                                        playerPos.y + std::sin(baseA + off) * escDist};
+                        if (pathClear(cand)) { escape = cand; found = true; break; }
+                    }
+                    if (!found) {
+                        float maxClear = 0.0f;
+                        for (float s = 32.0f; s <= escDist; s += 32.0f) {
+                            Vector2 pt = {playerPos.x + escDir.x * s, playerPos.y + escDir.y * s};
+                            if (wallQuery(pt)) break;
+                            maxClear = s;
+                        }
+                        if (maxClear > 0.0f) {
+                            escape = {playerPos.x + escDir.x * maxClear,
+                                      playerPos.y + escDir.y * maxClear};
+                        } else {
+                            Vector2 routeDir = computePathDir(playerPos, escape);
+                            escape = {playerPos.x + routeDir.x * escDist,
+                                      playerPos.y + routeDir.y * escDist};
+                        }
+                    }
+                }
+            }
+            dec.shouldMove        = true;
+            dec.moveTarget        = escape;
+            dec.shouldMeleeAttack = false;
+            dec.currentState      = BotState::FleeFromDanger;
+            if (!wasInDanger) {
+                dangersZones++;
+                addLog("Desvio de zona de perigo (telegraph)");
+            }
+            wasInDanger = true;
+            return dec;
+        }
+    }
+    wasInDanger = false;
 
     // ── Periodic log ─────────────────────────────────────────────────────────
     if (reportTimer <= 0.0f) {
@@ -773,8 +819,15 @@ BotController::BotDecision BotController::update(
 
     // ── Close anomaly portal ─────────────────────────────────────────────────
     case BotState::ClosePortal: {
-        if (hasItem) botTarget = itemPositions[nearestItemIdx];
-        else         botTarget = {playerPos.x, playerPos.y};
+        if (hasAnomalyPortal) {
+            botTarget = anomalyPortalPos;
+            if (Vector2Distance(playerPos, anomalyPortalPos) < 100.0f)
+                dec.shouldUsePortal = true;
+        } else if (hasItem) {
+            botTarget = itemPositions[nearestItemIdx];
+        } else {
+            botTarget = {playerPos.x, playerPos.y};
+        }
         if (skillsReady[0] && skillTimer <= 0.0f) {
             dec.shouldUseSkill1 = true;
             skillTimer = 0.5f;
@@ -959,11 +1012,11 @@ bool BotController::findDangerEscape(Vector2 playerPos, Vector2& escapeTarget) c
                 while (diff < -PI) diff += 2.0f * PI;
                 inside = std::fabs(diff) <= z.arc;
             }
-        } else {                                  // retangulo rotacionado (CENTRADO
-            // na origem — espelha DrawRotatedRectangle: metade pra tras, metade pra frente)
+        } else {                                  // retangulo rotacionado (inicia em
+            // z.origin e estende para frente — espelha DrawRotatedRectangle)
             float along = d.x * z.dir.x + d.y * z.dir.y;
             float side  = -d.x * z.dir.y + d.y * z.dir.x;
-            inside = (along >= -z.range * 0.5f && along <= z.range * 0.5f) &&
+            inside = (along >= 0.0f && along <= z.range) &&
                      (std::fabs(side) <= z.width * 0.5f + 30.0f);
         }
         if (!inside) continue;

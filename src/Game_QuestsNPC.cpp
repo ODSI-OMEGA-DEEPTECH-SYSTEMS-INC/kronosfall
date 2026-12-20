@@ -33,18 +33,21 @@ void Game::buildQuests() {
 
     Quest q3("q_executor", "O Executor",
              "Destrua o IRON-VIII Boss da Forja KRONOS", "COMANDANTE LYRA", QuestType::KillBoss, 1);
+    q3.targetEnemyType = (int)EnemyType::Boss;
     q3.rewardHP = 100.0f; q3.rewardXP = 300;
     q3.rewardEquip = EDB::rifleEnergia();
     quests.push_back(q3);
 
     Quest q4("q_morphx", "Metal Liquido",
              "Destrua 3 MORPH-X (metal liquido)", "DR. CHEN", QuestType::Kill, 3);
+    q4.targetEnemyType = (int)EnemyType::MorphX;
     q4.rewardHP = 0.0f; q4.rewardXP = 200;
     q4.rewardEquip = EDB::armaduraAvan();
     quests.push_back(q4);
 
     Quest q5("q_drones", "Caca-Drones",
              "Abata 5 Hunter Drones do KRONOS", "MARCO VEIL", QuestType::Kill, 5);
+    q5.targetEnemyType = (int)EnemyType::HunterDrone;
     q5.rewardHP = 50.0f; q5.rewardXP = 250;
     q5.rewardEquip = EDB::neuralLink();
     quests.push_back(q5);
@@ -54,16 +57,19 @@ void Game::buildQuests() {
     { Quest q("q_zergling",  "Praga Alienigena",
               "Elimine 15 Zerglings — eles se multiplicam rapido!", "DR. CHEN",
               QuestType::Kill, 15);
+      q.targetEnemyType = (int)EnemyType::Zergling;
       q.rewardXP = 400; q.rewardHP = 60.0f; quests.push_back(q); }
 
     { Quest q("q_hydra",     "Acido na Veia",
               "Destrua 8 Hydras — cuidado com os projéteis acidos", "COMANDANTE LYRA",
               QuestType::Kill, 8);
+      q.targetEnemyType = (int)EnemyType::Hydra;
       q.rewardXP = 500; q.rewardHP = 80.0f; quests.push_back(q); }
 
     { Quest q("q_brood",     "Mae dos Monstros",
               "Mate a Broodmother antes que invoque mais zerglings", "DR. CHEN",
               QuestType::KillBoss, 1);
+      q.targetEnemyType = (int)EnemyType::Broodmother;
       q.rewardXP = 700; q.rewardHP = 100.0f; quests.push_back(q); }
 
     { Quest q("q_fantasmas", "Assombracoes",
@@ -84,26 +90,31 @@ void Game::buildQuests() {
     { Quest q("q_orc",       "Orc Cibernetico",
               "Derrote 5 Orcs Ciberneticos — implantes KRONOS os fortaleceram", "DR. CHEN",
               QuestType::Kill, 5);
+      q.targetEnemyType = (int)EnemyType::OrcCibernetico;
       q.rewardXP = 450; q.rewardHP = 50.0f; quests.push_back(q); }
 
     { Quest q("q_paladin",   "Paladin Corrompido",
               "Destrua 5 Paladins Corrompidos pelos nanobots KRONOS", "COMANDANTE LYRA",
               QuestType::Kill, 5);
+      q.targetEnemyType = (int)EnemyType::PaladinCorrompido;
       q.rewardXP = 450; q.rewardHP = 50.0f; quests.push_back(q); }
 
     { Quest q("q_omega_boss","Encontro com OMEGA",
               "Sobreviva e destrua o OmegaBoss — ele aparece apos 50 kills", "VANCE RIOS",
               QuestType::KillBoss, 1);
+      q.targetEnemyType = (int)EnemyType::OmegaBoss;
       q.rewardXP = 2000; q.rewardHP = 200.0f; quests.push_back(q); }
 
     { Quest q("q_cemiterio", "Zona do Cemiterio",
               "Explore e sobreviva ao Cemiterio Abandonado", "COMANDANTE LYRA",
-              QuestType::Zone, 4);
+              QuestType::Zone, 1);
+      q.targetZoneId = (int)ZoneID::Cemetery;
       q.rewardXP = 300; q.rewardHP = 40.0f; quests.push_back(q); }
 
     { Quest q("q_inferno",   "Descida ao Inferno",
               "Alcance e sobreviva na Zona Inferno", "DR. CHEN",
-              QuestType::Zone, 10);
+              QuestType::Zone, 1);
+      q.targetZoneId = (int)ZoneID::InfernoZone;
       q.rewardXP = 1000; q.rewardHP = 150.0f; quests.push_back(q); }
 
     { Quest q("q_loot",      "Colecionador",
@@ -114,31 +125,37 @@ void Game::buildQuests() {
     { Quest q("q_kamikaze",  "Bombas Vivas",
               "Derrote 8 Kamikazes antes que explodam perto de voce", "DR. CHEN",
               QuestType::Kill, 8);
+      q.targetEnemyType = (int)EnemyType::Kamikaze;
       q.rewardXP = 350; q.rewardHP = 40.0f; quests.push_back(q); }
 
     { Quest q("q_sniper",    "Atiradores de Elite",
               "Elimine 6 Snipers inimigos — eles atiram de longe", "MARCO VEIL",
               QuestType::Kill, 6);
+      q.targetEnemyType = (int)EnemyType::Sniper;
       q.rewardXP = 400; q.rewardHP = 50.0f; quests.push_back(q); }
 
     { Quest q("q_alien_boss","Chefe Alienigena",
               "Enfrente e destrua o AlienBoss — ameaca maxima", "VANCE RIOS",
               QuestType::KillBoss, 1);
+      q.targetEnemyType = (int)EnemyType::AlienBoss;
       q.rewardXP = 1500; q.rewardHP = 180.0f; quests.push_back(q); }
 
     { Quest q("q_sombra",    "Wraith das Sombras",
               "Elimine 8 Shadow Wraiths — rapidos e letais", "COMANDANTE LYRA",
               QuestType::Kill, 8);
+      q.targetEnemyType = (int)EnemyType::ShadowWraith;
       q.rewardXP = 600; q.rewardHP = 60.0f; quests.push_back(q); }
 
     { Quest q("q_banshee",   "Grito da Banshee",
               "Destrua 5 Banshee Howlers antes que paralisem sua equipe", "DR. CHEN",
               QuestType::Kill, 5);
+      q.targetEnemyType = (int)EnemyType::BansheeHowler;
       q.rewardXP = 500; q.rewardHP = 55.0f; quests.push_back(q); }
 
     { Quest q("q_zombie_lord","Senhor dos Zumbis",
               "Venca o ZombieLord — ele invoca hordas interminaveis", "VANCE RIOS",
               QuestType::KillBoss, 1);
+      q.targetEnemyType = (int)EnemyType::ZombieLord;
       q.rewardXP = 1800; q.rewardHP = 200.0f; quests.push_back(q); }
 
     { Quest q("q_coleta_raro","Tesouros Raros",

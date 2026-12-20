@@ -177,16 +177,18 @@ void Player::update(float dt) {
     }
 
     // Pulo (z-height) — arco de salto para cruzar obstaculos/subir
+    justLanded = false;
     if (isJumping) {
         jumpZ    += jumpVel * dt;
         jumpVel  -= 900.0f * dt;       // gravidade
-        if (jumpZ <= 0.0f) { jumpZ = 0.0f; jumpVel = 0.0f; isJumping = false; }
+        if (jumpZ <= 0.0f) { jumpZ = 0.0f; jumpVel = 0.0f; isJumping = false; justLanded = true; }
     }
 
     for (auto& skill : skills) skill.update(dt);
 
     if (overloadTimer > 0.0f) overloadTimer -= dt;
     if (shieldTimer   > 0.0f) shieldTimer   -= dt;
+    if (iFramesTimer  > 0.0f) iFramesTimer  -= dt;
 
     if (levelUpTimer > 0.0f) levelUpTimer -= dt;
     leveledUp = levelUpTimer > 0.0f;
@@ -923,8 +925,8 @@ void Player::drawInventory() const {
 
     DrawText("ITENS COLETADOS   [Q/E] navegar   [F] usar   [R] fundir 3x iguais", gx, gy, 14, C_gold); gy+=22;
     int itemRows=3;
-    int tcount[16]={};
-    for(const auto& it:inventory){ int t=(int)it.type; if(t>=0&&t<16) tcount[t]++; }
+    int tcount[ITEM_TYPE_COUNT]={};
+    for(const auto& it:inventory){ int t=(int)it.type; if(t>=0&&t<ITEM_TYPE_COUNT) tcount[t]++; }
     for(int i=0;i<itemRows*cols;i++){
         Rectangle cr=cellAt(i,gy);
         DrawRectangle((int)cr.x,(int)cr.y,(int)cr.width,(int)cr.height, ColorAlpha(BLACK,0.4f));
@@ -933,7 +935,8 @@ void Player::drawInventory() const {
             DrawRectangle((int)cr.x,(int)cr.y,(int)cr.width,(int)cr.height, ColorAlpha(it.color,sel?0.28f:0.10f));
             DrawRectangleLinesEx(cr, sel?2.5f:1.0f, sel?it.color:ColorAlpha(it.color,0.6f));
             invItemIcon(cr.x+cr.width*0.5f, cr.y+cr.height*0.42f, cell*0.62f, it.type, it.color);
-            int tc=tcount[(int)it.type];
+            int ti=(int)it.type;
+            int tc=(ti>=0 && ti<ITEM_TYPE_COUNT) ? tcount[ti] : 0;
             if(tc>=2) DrawText(TextFormat("x%d",tc), (int)(cr.x+cr.width)-22, (int)cr.y+4, 11, tc>=3?C_gold:ColorAlpha(C_gold,0.6f));
         } else {
             DrawRectangleLinesEx(cr,1.0f, ColorAlpha(C_cyan,0.15f));
@@ -1049,6 +1052,35 @@ bool Player::useInventoryItem(int index) {
         case ItemType::Credits:
             credits += it.value;
             break;
+        case ItemType::MedKit:
+            heal(60.0f);
+            break;
+        case ItemType::NanoPatch:
+            heal(35.0f);
+            regenTimer = std::max(regenTimer, 5.0f);
+            break;
+        case ItemType::EnergyDrink:
+            overloadTimer = std::max(overloadTimer, 8.0f);
+            break;
+        case ItemType::VoidEssence2:
+            shieldTimer = std::max(shieldTimer, 2.5f);
+            addXP(120);
+            break;
+        case ItemType::PlasmaVial:
+            for (auto& sk : skills) sk.currentCooldown = 0.0f;
+            shieldTimer = std::max(shieldTimer, 2.0f);
+            break;
+        case ItemType::FrostCrystal2:
+            shieldTimer = std::max(shieldTimer, 3.0f);
+            break;
+        case ItemType::SoulFragment2:
+            baseMaxHealth += 15.0f;
+            applyEquipmentStats();
+            heal(40.0f);
+            break;
+        default:
+            // Crafting materials, weapons, armor, accessories, legendaries must NEVER be deleted on use.
+            return false;
     }
     inventory.erase(inventory.begin() + index);
     if (selectedInvItem >= (int)inventory.size())
@@ -1078,7 +1110,8 @@ bool Player::tryFuseItems() {
                     health = std::min(health + 60.0f, maxHealth); break;
                 case ItemType::TechChip:    addXP(200); break;
                 case ItemType::PlasmaCell:
-                    cdFusionMult *= 0.85f;
+                    cdFusionMult = std::max(0.35f, cdFusionMult * 0.85f);
+                    refreshSkillVectors();
                     for (auto& sk : skills) sk.currentCooldown = 0.0f;
                     break;
                 case ItemType::EnergyCore:
@@ -1161,18 +1194,22 @@ void Player::increaseBaseDefense(float amount) {
 }
 
 void Player::takeDamage(float amount) {
+    if (amount <= 0.0f) return;
     if (inSafeRefuge) return;   // refúgio = invulnerável (ninguém te mata na cidade)
     if (isShielded()) return;
+    if (iFramesTimer > 0.0f) return;
     auto st = SkillTree::statsFor(perkMask);
-    if (st.evade > 0.0f && (rand() % 100) < (int)(st.evade * 100.0f)) return;
+    if (st.evade > 0.0f && GetRandomValue(0, 99) < (int)(st.evade * 100.0f)) return;
     // Clamp defense to 99% max reduction to prevent healing from damage
     float effectiveDefense = std::min(defense, 99.0f);
     float reduced = amount * (1.0f - effectiveDefense / 100.0f);
     health -= reduced;
-    if (health < 0.0f && st.revive && reviveReady) {
+    iFramesTimer = 0.18f;
+    if (health <= 0.0f && st.revive && reviveReady) {
         reviveReady = false;
         reviveTimer = 60.0f;
         health      = maxHealth * 0.40f;
+        iFramesTimer = 0.60f;
         say("PROTOCOLO IMORTAL! Reconstruindo.", 3.0f, {0, 220, 160, 255});
         return;
     }
@@ -1236,7 +1273,12 @@ void Player::levelUp() {
     leveledUp    = true;
     levelUpTimer = 2.5f;
     unclaimedLevels++;   // o Game drena isto (conta TODOS os niveis, inclusive multiplos)
-    skillPoints++;       // Hack Tree: 1 ponto de perk por nivel
+    // Cap skill points so unspendable points never accumulate past PERK_COUNT.
+    int spent = 0;
+    for (int i = 0; i < SkillTree::PERK_COUNT; ++i)
+        if ((perkMask & (1u << i)) != 0) spent++;
+    if (spent + skillPoints < SkillTree::PERK_COUNT)
+        skillPoints++;       // Hack Tree: 1 ponto de perk por nivel
 
     // Level-up speech
     if (level % 10 == 0)
@@ -1365,6 +1407,22 @@ void Player::applyEquipmentStats() {
 float Player::getEffectiveDamage() const {
     return attackDamage * (isOverloaded() ? 1.5f : 1.0f)
                         * SkillTree::statsFor(perkMask).weaponMult;
+}
+
+float Player::getCritChance() const {
+    float c = 0.05f;
+    if (!equippedWeapon.isEmpty())  c += equippedWeapon.bonusCrit;
+    if (!equippedArmor.isEmpty())   c += equippedArmor.bonusCrit;
+    if (!equippedImplant.isEmpty()) c += equippedImplant.bonusCrit;
+    return std::min(0.75f, std::max(0.0f, c));
+}
+
+float Player::getVampirism() const {
+    float v = SkillTree::statsFor(perkMask).lifesteal;
+    if (!equippedWeapon.isEmpty())  v += equippedWeapon.bonusVampirism;
+    if (!equippedArmor.isEmpty())   v += equippedArmor.bonusVampirism;
+    if (!equippedImplant.isEmpty()) v += equippedImplant.bonusVampirism;
+    return std::min(0.50f, std::max(0.0f, v));
 }
 
 void Player::say(const std::string& text, float duration, Color col) {

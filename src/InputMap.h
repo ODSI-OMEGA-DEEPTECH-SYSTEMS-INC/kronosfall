@@ -3,10 +3,12 @@
 #include <unordered_map>
 #include <string>
 #include <vector>
+#include <fstream>
+#include <filesystem>
 
 struct KeyBinding {
     int key = 0;          // raylib key code (KEY_W, KEY_SPACE, etc.)
-    bool alt = false;     // alternative key (for double binding)
+    int alt = 0;          // alternative raylib key code (0 = unbound)
 };
 
 enum class Action {
@@ -43,15 +45,15 @@ public:
     // Get key for action (checks primary then alt)
     bool isPressed(Action action) const {
         const auto& b = bindings[(int)action];
-        if (b.key && IsKeyDown(b.key)) return true;
-        if (b.alt && IsKeyDown(b.alt)) return true;
+        if (b.key > 0 && IsKeyDown(b.key)) return true;
+        if (b.alt > 0 && IsKeyDown(b.alt)) return true;
         return false;
     }
     
     bool isPressedOnce(Action action) const {
         const auto& b = bindings[(int)action];
-        if (b.key && IsKeyPressed(b.key)) return true;
-        if (b.alt && IsKeyPressed(b.alt)) return true;
+        if (b.key > 0 && IsKeyPressed(b.key)) return true;
+        if (b.alt > 0 && IsKeyPressed(b.alt)) return true;
         return false;
     }
 
@@ -67,7 +69,7 @@ public:
     }
 
     // Get display name for key
-    static const char* keyName(int key) {
+    static std::string keyName(int key) {
         if (key == 0) return "—";
         switch (key) {
             case KEY_SPACE: return "SPACE";
@@ -96,14 +98,10 @@ public:
             case MOUSE_BUTTON_MIDDLE: return "MMB";
             default:
                 if (key >= KEY_A && key <= KEY_Z) {
-                    static char buf[2] = {0, 0};
-                    buf[0] = 'A' + (key - KEY_A);
-                    return buf;
+                    return std::string(1, static_cast<char>('A' + (key - KEY_A)));
                 }
                 if (key >= KEY_ZERO && key <= KEY_NINE) {
-                    static char buf[2] = {0, 0};
-                    buf[0] = '0' + (key - KEY_ZERO);
-                    return buf;
+                    return std::string(1, static_cast<char>('0' + (key - KEY_ZERO)));
                 }
                 return "?";
         }
@@ -112,9 +110,10 @@ public:
     // Get binding display string for UI
     std::string getBindingString(Action action) const {
         const auto& b = bindings[(int)action];
-        if (b.key == 0 && b.alt == 0) return "Unbound";
-        if (b.alt == 0) return keyName(b.key);
-        return std::string(keyName(b.key)) + " / " + keyName(b.alt);
+        if (b.key <= 0 && b.alt <= 0) return "Unbound";
+        if (b.alt <= 0) return keyName(b.key);
+        if (b.key <= 0) return keyName(b.alt);
+        return keyName(b.key) + " / " + keyName(b.alt);
     }
 
     // Save/Load from JSON-like format (simple string map)
@@ -147,10 +146,43 @@ public:
         };
         for (int i = 0; i < (int)Action::COUNT; ++i) {
             auto itP = in.find(actionNames[i] + "_primary");
-            if (itP != in.end()) bindings[i].key = std::stoi(itP->second);
+            if (itP != in.end()) {
+                try { bindings[i].key = std::stoi(itP->second); } catch (...) {}
+            }
             auto itA = in.find(actionNames[i] + "_alt");
-            if (itA != in.end()) bindings[i].alt = std::stoi(itA->second);
+            if (itA != in.end()) {
+                try { bindings[i].alt = std::stoi(itA->second); } catch (...) {}
+            }
         }
+    }
+
+    bool save(const std::string& path = "saves/controls.cfg") const {
+        std::error_code ec;
+        std::filesystem::path p(path);
+        if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path(), ec);
+        std::ofstream f(path, std::ios::out | std::ios::trunc);
+        if (!f.is_open()) return false;
+        std::unordered_map<std::string, std::string> out;
+        save(out);
+        for (const auto& kv : out) {
+            f << kv.first << "=" << kv.second << "\n";
+        }
+        return f.good();
+    }
+
+    bool load(const std::string& path = "saves/controls.cfg") {
+        std::ifstream f(path);
+        if (!f.is_open()) return false;
+        std::unordered_map<std::string, std::string> in;
+        std::string line;
+        while (std::getline(f, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            auto eq = line.find('=');
+            if (eq == std::string::npos || eq == 0) continue;
+            in[line.substr(0, eq)] = line.substr(eq + 1);
+        }
+        load(in);
+        return true;
     }
 
 private:
@@ -187,14 +219,14 @@ private:
         
         // UI
         bind(Action::Inventory, KEY_I);
-        bind(Action::Equipment, KEY_E, true);  // Alt: E
-        bind(Action::QuestLog, KEY_Q);
+        bind(Action::Equipment, KEY_G);
+        bind(Action::QuestLog, KEY_J);
         bind(Action::SkillTree, KEY_X);
         bind(Action::Crafting, KEY_C);
-        bind(Action::Shop, KEY_P);
+        bind(Action::Shop, KEY_TAB);
         bind(Action::Map, KEY_M);
         bind(Action::Pause, KEY_ESCAPE);
-        bind(Action::Settings, KEY_F1);
+        bind(Action::Settings, KEY_F10);
         
         // RTS
         bind(Action::RTSSelectModifier, KEY_LEFT_SHIFT);

@@ -1,4 +1,5 @@
 #include "SaveManager.h"
+#include "CraftingSystem.h"
 #include "SkillTree.h"
 #include <cstdio>
 #include <cstring>
@@ -7,13 +8,21 @@
 #include <cstdint>
 #include <sstream>
 #include <cstdlib>
+#include <filesystem>
+#include <algorithm>
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #define WIN32_LEAN_AND_MEAN
 #define NOGDI
 #define NOUSER
 #include <windows.h>
+#include <io.h>
 #undef DrawText
 #undef DrawTextEx
+#else
+#include <unistd.h>
 #endif
 #include <raylib.h>
 
@@ -22,33 +31,34 @@
 static bool isValidSlot(int slot) { return slot >= 0 && slot < SAVE_SLOTS; }
 
 static uint32_t checksumPayload(const std::string& s) {
-    // FNV-1a 32-bit — suficiente para detectar edicao/corrosao accidental.
     uint32_t h = 0x811c9dc5u;
-    for (char c : s) {
-        h ^= static_cast<uint8_t>(c);
+    for (unsigned char c : s) {
+        h ^= c;
         h *= 0x01000193u;
     }
     return h;
 }
 
-static int parseVersionHeader(const char* header) {
+static int parseVersionHeader(const std::string& header) {
     int v = 0;
-    if (std::sscanf(header, "DARKNET_SAVE_V%d", &v) == 1) return v;
+    if (std::sscanf(header.c_str(), "DARKNET_SAVE_V%d", &v) == 1) return v;
     return 0;
 }
 
 static ZoneID clampZone(int v) {
-    const int max = static_cast<int>(ZoneID::InfernoZone);
+    const int max = static_cast<int>(ZoneID::InfernoZone); // 10 (KronosNexus is 3!)
     if (v < 0) return ZoneID::LARuins;
     if (v > max) return ZoneID::InfernoZone;
     return static_cast<ZoneID>(v);
 }
+
 static EvolutionPath clampEvolutionPath(int v) {
     const int max = static_cast<int>(EvolutionPath::ExecutorOmega);
     if (v < 0) return EvolutionPath::None;
     if (v > max) return EvolutionPath::ExecutorOmega;
     return static_cast<EvolutionPath>(v);
 }
+
 static CharacterClass clampCharacterClass(int v) {
     const int max = static_cast<int>(CharacterClass::COUNT) - 1;
     if (v < 0) return CharacterClass::Soldado;
@@ -56,10 +66,40 @@ static CharacterClass clampCharacterClass(int v) {
     return static_cast<CharacterClass>(v);
 }
 
+static std::string stripCR(std::string s) {
+    s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
+    return s;
+}
+
+static std::string escapeToken(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+        if (c == '\r' || c == '\n') out.push_back(' ');
+        else if (c == '|') out.push_back('/');
+        else out.push_back(c);
+    }
+    return out;
+}
+
+static std::vector<std::string> splitPipe(const std::string& s) {
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (true) {
+        size_t p = s.find('|', start);
+        if (p == std::string::npos) {
+            parts.push_back(s.substr(start));
+            break;
+        }
+        parts.push_back(s.substr(start, p - start));
+        start = p + 1;
+    }
+    return parts;
+}
+
 void SaveManager::ensureSavesDir() {
-#ifdef _WIN32
-    CreateDirectoryA("saves", NULL);
-#endif
+    std::error_code ec;
+    std::filesystem::create_directories("saves", ec);
 }
 
 std::string SaveManager::slotPath(int slot) {
@@ -67,46 +107,131 @@ std::string SaveManager::slotPath(int slot) {
     return std::string("saves/darknet_slot") + std::to_string(slot) + ".txt";
 }
 
-// Consome ate o fim da linha ATUAL (inclusive o \n) sem tocar na proxima.
-// O antigo `fscanf(f," %255[^\n]",val)` tinha um ESPACO no formato: ele pulava o
-// \n e engolia a LINHA SEGUINTE inteira toda vez que caia numa chave desconhecida.
-static void skipRestOfLine(FILE* f) {
-    int c;
-    while ((c = fgetc(f)) != EOF && c != '\n') {}
-}
-
 // ─── Equipment resolution ─────────────────────────────────────────────────────
 
-// LEGADO (saves V4 e anteriores): equipamento era salvo pelo NOME DE EXIBICAO —
-// renomear um item quebrava saves antigos. Mantido so como fallback de load.
 static Equipment resolveEquipByName(const char* name) {
-    if (strcmp(name,"none")==0) return {};
-    if (strcmp(name,"Pistola Plasma")==0)     return EDB::pistolaPlas();
-    if (strcmp(name,"Rifle de Energia")==0)   return EDB::rifleEnergia();
-    if (strcmp(name,"Canhao EMP")==0)         return EDB::canhaoEMP();
-    if (strcmp(name,"Colete Militar")==0)     return EDB::coleteMilitar();
-    if (strcmp(name,"Armadura Avancada")==0)  return EDB::armaduraAvan();
-    if (strcmp(name,"Exoesqueleto Titan")==0) return EDB::exoesqueleto();
-    if (strcmp(name,"Chip de Velocidade")==0) return EDB::chipVel();
-    if (strcmp(name,"Neural Link")==0)        return EDB::neuralLink();
-    if (strcmp(name,"Quantum Core")==0)       return EDB::quantumCore();
-    return {};
+    if (!name || strcmp(name, "none") == 0 || name[0] == '\0') return {};
+    if (strcmp(name, "Pistola Plasma") == 0)     return EDB::pistolaPlas();
+    if (strcmp(name, "Rifle de Energia") == 0)   return EDB::rifleEnergia();
+    if (strcmp(name, "Canhao EMP") == 0)         return EDB::canhaoEMP();
+    if (strcmp(name, "Colete Militar") == 0)     return EDB::coleteMilitar();
+    if (strcmp(name, "Armadura Avancada") == 0)  return EDB::armaduraAvan();
+    if (strcmp(name, "Exoesqueleto Titan") == 0) return EDB::exoesqueleto();
+    if (strcmp(name, "Chip de Velocidade") == 0) return EDB::chipVel();
+    if (strcmp(name, "Neural Link") == 0)        return EDB::neuralLink();
+    if (strcmp(name, "Quantum Core") == 0)       return EDB::quantumCore();
+    return CraftingSystem::findCraftedEquipByName(name);
 }
 
-// Formato atual (V5): resolve pelo ID estavel. Se o ID nao consta no catalogo
-// (save antigo editado, ou equipamento craftado salvo pelo nome), tenta o nome.
 static Equipment resolveEquipById(const char* id) {
-    if (strcmp(id,"none")==0) return {};
+    if (!id || strcmp(id, "none") == 0 || id[0] == '\0') return {};
     Equipment eq = EDB::byId(id);
+    if (!eq.isEmpty()) return eq;
+    eq = CraftingSystem::findCraftedEquipById(id);
     if (!eq.isEmpty()) return eq;
     return resolveEquipByName(id);
 }
 
-// O que vai para o save: o ID estavel; se o equipamento nao tem ID (craftado
-// fora do catalogo EDB), salva o nome — o load cai no fallback legado.
-static const char* equipSaveToken(const Equipment& eq) {
+static std::string equipSaveToken(const Equipment& eq) {
     if (eq.isEmpty()) return "none";
-    return eq.id.empty() ? eq.name.c_str() : eq.id.c_str();
+    return eq.id.empty() ? eq.name : eq.id;
+}
+
+static void writeEquipFull(std::ostringstream& out, const char* key, const Equipment& eq) {
+    if (eq.isEmpty()) return;
+    out << key << " "
+        << escapeToken(equipSaveToken(eq)) << "|"
+        << escapeToken(eq.name) << "|"
+        << escapeToken(eq.description) << "|"
+        << static_cast<int>(eq.slot) << "|"
+        << eq.primary << "|"
+        << eq.secondary << "|"
+        << static_cast<int>(eq.color.r) << ","
+        << static_cast<int>(eq.color.g) << ","
+        << static_cast<int>(eq.color.b) << ","
+        << static_cast<int>(eq.color.a) << "|"
+        << eq.tier << "|"
+        << eq.upgradeLevel << "|"
+        << eq.bonusDamage << "|"
+        << eq.bonusHealth << "|"
+        << eq.bonusSpeed << "|"
+        << eq.bonusDefense << "|"
+        << eq.bonusCrit << "|"
+        << eq.bonusVampirism << "|"
+        << escapeToken(eq.affixPrefix) << "|"
+        << escapeToken(eq.affixSuffix) << "|"
+        << escapeToken(eq.baseName) << "|"
+        << eq.affixCount << "\n";
+}
+
+static Equipment parseEquipFull(const std::string& raw) {
+    auto p = splitPipe(raw);
+    if (p.size() < 6) return {};
+    Equipment eq = resolveEquipById(p[0].c_str());
+    if (eq.id.empty() && p[0] != "none") eq.id = p[0];
+    try {
+        if (!p[1].empty()) eq.name = p[1];
+        if (!p[2].empty()) eq.description = p[2];
+        int slotInt = std::stoi(p[3]);
+        if (slotInt < 0 || slotInt > static_cast<int>(EquipSlot::Implant)) return {};
+        eq.slot = static_cast<EquipSlot>(slotInt);
+        eq.primary = std::stof(p[4]);
+        eq.secondary = std::stof(p[5]);
+        if (p.size() >= 7) {
+            int r = 255, g = 255, b = 255, a = 255;
+            if (std::sscanf(p[6].c_str(), "%d,%d,%d,%d", &r, &g, &b, &a) == 4) {
+                eq.color = { (unsigned char)std::clamp(r, 0, 255),
+                             (unsigned char)std::clamp(g, 0, 255),
+                             (unsigned char)std::clamp(b, 0, 255),
+                             (unsigned char)std::clamp(a, 0, 255) };
+            }
+        }
+        if (p.size() >= 8)  eq.tier = std::clamp(std::stoi(p[7]), 1, 5);
+        if (p.size() >= 9)  eq.upgradeLevel = std::clamp(std::stoi(p[8]), 0, 3);
+        if (p.size() >= 10) eq.bonusDamage = std::stof(p[9]);
+        if (p.size() >= 11) eq.bonusHealth = std::stof(p[10]);
+        if (p.size() >= 12) eq.bonusSpeed = std::stof(p[11]);
+        if (p.size() >= 13) eq.bonusDefense = std::stof(p[12]);
+        if (p.size() >= 14) eq.bonusCrit = std::stof(p[13]);
+        if (p.size() >= 15) eq.bonusVampirism = std::stof(p[14]);
+        if (p.size() >= 16) eq.affixPrefix = p[15];
+        if (p.size() >= 17) eq.affixSuffix = p[16];
+        if (p.size() >= 18) eq.baseName = p[17];
+        if (p.size() >= 19) eq.affixCount = std::clamp(std::stoi(p[18]), 0, 10);
+    } catch (...) {
+        return {};
+    }
+    return eq;
+}
+
+static bool atomicWriteBinary(const std::string& path, const std::string& content) {
+    std::string tmpPath = path + ".tmp";
+    FILE* f = std::fopen(tmpPath.c_str(), "wb");
+    if (!f) return false;
+    size_t written = std::fwrite(content.data(), 1, content.size(), f);
+    bool ok = (written == content.size()) && (std::fflush(f) == 0);
+#ifdef _WIN32
+    if (ok) _commit(_fileno(f));
+#else
+    if (ok) fsync(fileno(f));
+#endif
+    if (std::fclose(f) != 0) ok = false;
+    if (!ok) {
+        std::remove(tmpPath.c_str());
+        return false;
+    }
+#ifdef _WIN32
+    if (MoveFileExA(tmpPath.c_str(), path.c_str(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        return true;
+    }
+    std::remove(tmpPath.c_str());
+    return false;
+#else
+    if (std::rename(tmpPath.c_str(), path.c_str()) == 0) return true;
+    std::remove(tmpPath.c_str());
+    return false;
+#endif
 }
 
 // ─── Save ────────────────────────────────────────────────────────────────────
@@ -115,20 +240,19 @@ void SaveManager::save(const Player& player, const std::vector<Quest>& quests, Z
                        int slot, float playMinutes, int totalKills,
                        int totalDeaths, int bossesKilled, int portalsSealed,
                        int difficultyLevel, int gameTotalKills,
-                       const std::vector<std::string>* buildingLines, int ngPlus) {
+                       const std::vector<std::string>* buildingLines, int ngPlus,
+                       const SaveGameMeta* meta) {
+    if (!isValidSlot(slot)) return;
     ensureSavesDir();
     std::string path = slotPath(slot);
 
-    // Build payload in memory so we can checksum it and write atomically.
     std::ostringstream out;
-
     out << "slot " << slot << "\n";
 
-    // Timestamp
     time_t now = time(nullptr);
     struct tm* tm_info = localtime(&now);
-    char dateBuf[32];
-    strftime(dateBuf, sizeof(dateBuf), "%Y-%m-%d %H:%M:%S", tm_info);
+    char dateBuf[32] = {};
+    if (tm_info) strftime(dateBuf, sizeof(dateBuf), "%Y-%m-%d %H:%M:%S", tm_info);
     out << "saveDate " << dateBuf << "\n";
 
     // Player core
@@ -140,72 +264,101 @@ void SaveManager::save(const Player& player, const std::vector<Quest>& quests, Z
     out << "attackRange "  << player.attackRange  << "\n";
     out << "speed "        << player.speed        << "\n";
     out << "defense "      << player.defense      << "\n";
-    // Classe + stats BASE (efetivos sao recalculados; sem isso o "continuar" quebra)
-    out << "charClass "        << (int)player.getCharClass()        << "\n";
-    out << "baseMaxHealth "    << player.getBaseMaxHealth()         << "\n";
-    out << "baseAttackDamage " << player.getBaseAttackDamage()      << "\n";
-    out << "baseSpeed "        << player.getBaseSpeed()             << "\n";
-    out << "baseAttackRange "  << player.getBaseAttackRange()       << "\n";
-    out << "baseDefense "      << player.getBaseDefense()           << "\n";
-    out << "level "        << player.level        << "\n";
-    out << "xp "           << player.xp           << "\n";
+    out << "charClass "        << (int)player.getCharClass()   << "\n";
+    out << "baseMaxHealth "    << player.getBaseMaxHealth()    << "\n";
+    out << "baseAttackDamage " << player.getBaseAttackDamage() << "\n";
+    out << "baseSpeed "        << player.getBaseSpeed()        << "\n";
+    out << "baseAttackRange "  << player.getBaseAttackRange()  << "\n";
+    out << "baseDefense "      << player.getBaseDefense()      << "\n";
+    out << "level "        << player.level         << "\n";
+    out << "xp "           << player.xp            << "\n";
     out << "xpToNext "     << player.xpToNextLevel << "\n";
-    out << "credits "      << player.credits      << "\n";
+    out << "credits "      << player.credits       << "\n";
     out << "zone "         << static_cast<int>(zone) << "\n";
 
-    // Evolution
+    // Evolution & cooldown multipliers
     out << "evolutionPath " << static_cast<int>(player.evolutionPath) << "\n";
     out << "evolutionTier " << player.evolutionTier << "\n";
+    out << "cdEvoMult "     << (meta ? meta->cdEvoMult : player.cdEvoMult) << "\n";
+    out << "cdFusionMult "  << (meta ? meta->cdFusionMult : player.cdFusionMult) << "\n";
 
-    // Hack Tree (skill tree de perks)
+    // Hack Tree (skill tree)
     out << "skillPoints " << player.skillPoints << "\n";
     out << "perkMask "    << player.perkMask    << "\n";
 
-    // Stats
-    out << "totalKills "    << (totalKills > 0 ? totalKills : player.totalKills) << "\n";
-    out << "gameTotalKills "<< gameTotalKills << "\n";
-    out << "totalDeaths "   << totalDeaths    << "\n";
-    out << "bossesKilled "  << bossesKilled   << "\n";
-    out << "portalsSealed " << portalsSealed  << "\n";
+    // Stats & metadata
+    out << "totalKills "      << (totalKills > 0 ? totalKills : player.totalKills) << "\n";
+    out << "gameTotalKills "  << gameTotalKills  << "\n";
+    out << "totalDeaths "     << totalDeaths     << "\n";
+    out << "bossesKilled "    << bossesKilled    << "\n";
+    out << "portalsSealed "   << portalsSealed   << "\n";
     out << "difficultyLevel " << difficultyLevel << "\n";
-    out << "playMinutes "   << playMinutes    << "\n";
-    out << "ngPlus "        << ngPlus         << "\n";
+    out << "playMinutes "     << playMinutes     << "\n";
+    out << "ngPlus "          << ngPlus          << "\n";
 
-    // Equipment (V7: ID + upgrade + primary/secondary; V5/V6 liam so o ID)
-    auto writeEquip = [&](const char* idKey, const char* upKey, const char* priKey, const char* secKey, const Equipment& eq) {
-        out << idKey << " " << equipSaveToken(eq) << "\n";
-        out << upKey << " " << eq.upgradeLevel    << "\n";
-        out << priKey << " " << eq.primary        << "\n";
-        out << secKey << " " << eq.secondary      << "\n";
-    };
-    writeEquip("weaponId", "weaponUpgrade", "weaponPrimary", "weaponSecondary", player.equippedWeapon);
-    writeEquip("armorId",  "armorUpgrade",  "armorPrimary",  "armorSecondary",  player.equippedArmor);
-    writeEquip("implantId","implantUpgrade","implantPrimary","implantSecondary",player.equippedImplant);
+    if (meta) {
+        out << "pendingLevelUps "    << meta->pendingLevelUps << "\n";
+        out << "pendingEvolutions "  << meta->pendingEvolutions << "\n";
+        out << "owPhase "            << meta->owPhase << "\n";
+        out << "owPhaseKills "       << meta->owPhaseKills << "\n";
+        out << "owKillsAtStart "     << meta->owKillsAtStart << "\n";
+        out << "owBossDown "         << (meta->owBossDown ? 1 : 0) << "\n";
+        out << "storyChapter "       << meta->storyChapter << "\n";
+        out << "finalBossSpawned "   << (meta->finalBossSpawned ? 1 : 0) << "\n";
+        out << "bossPowersAbsorbed " << meta->bossPowersAbsorbed << "\n";
+        out << "omegaKillThreshold " << meta->omegaKillThreshold << "\n";
+        out << "materialMetal "      << meta->materialMetal << "\n";
+        out << "materialCarapace "   << meta->materialCarapace << "\n";
+        out << "playerResources "
+            << meta->playerResources[0] << " " << meta->playerResources[1] << " "
+            << meta->playerResources[2] << " " << meta->playerResources[3] << " "
+            << meta->playerResources[4] << "\n";
+        out << "totalCreditsEarned " << meta->totalCreditsEarned << "\n";
+        out << "cosmeticColor "      << (meta->hasCosmeticColor ? 1 : 0) << " "
+            << (int)meta->playerColor.r << " " << (int)meta->playerColor.g << " "
+            << (int)meta->playerColor.b << " " << (int)meta->playerColor.a << "\n";
+        out << "ownedCosmeticsCount " << meta->ownedCosmetics.size() << "\n";
+        for (const auto& cid : meta->ownedCosmetics)
+            out << "ownedCosm " << escapeToken(cid) << "\n";
+        out << "tutorialState "
+            << (meta->tutorialRewardGiven ? 1 : 0) << " "
+            << (meta->tutorialSkipped ? 1 : 0) << " "
+            << (meta->tutorialActive ? 1 : 0) << " "
+            << meta->tutorialStep << "\n";
+        out << "achUnlockedCount " << meta->unlockedAchievements.size() << "\n";
+        for (const auto& aid : meta->unlockedAchievements)
+            out << "achUnlocked " << escapeToken(aid) << "\n";
+        out << "zonesVisitedSet " << meta->zonesVisitedSet << "\n";
+        out << "threatLevel "     << meta->threatLevel << "\n";
+        out << "worldSeed "       << meta->worldSeed << "\n";
+    }
 
-    // EquipBag (V7)
-    out << "equipBagCount " << player.equipBag.size() << "\n";
+    // Full V8 equipment serialization (preserves crafted IDs, spaces, affixes, upgrades)
+    writeEquipFull(out, "weaponV8",  player.equippedWeapon);
+    writeEquipFull(out, "armorV8",   player.equippedArmor);
+    writeEquipFull(out, "implantV8", player.equippedImplant);
+
+    out << "equipBagV8Count " << player.equipBag.size() << "\n";
     for (const auto& eq : player.equipBag)
-        out << "equipBag " << equipSaveToken(eq) << " " << eq.upgradeLevel << " "
-            << eq.primary << " " << eq.secondary << " " << (int)eq.slot << "\n";
+        writeEquipFull(out, "equipBagV8", eq);
 
     // Quests
     out << "questCount " << quests.size() << "\n";
     for (const auto& q : quests)
         out << "quest " << q.id << " " << q.current << " "
-            << (q.completed?1:0) << " " << (q.rewardGiven?1:0) << "\n";
+            << (q.completed ? 1 : 0) << " " << (q.rewardGiven ? 1 : 0) << "\n";
 
-    // Inventory (V5/V6: so type; V7: full state)
+    // Inventory (V8 uses exact item reconstruction on load)
     out << "inventoryV2 " << player.inventory.size() << "\n";
     for (const auto& item : player.inventory) {
         out << "invItm " << (int)item.type << " " << (int)item.rarity << " " << item.value << " "
             << item.bonusDamage << " " << item.bonusHealth << " " << item.bonusSpeed << " "
             << item.bonusDefense << " " << item.bonusCrit << " " << item.bonusVampirism << "\n";
-        out << "invPrefix "  << item.affixPrefix  << "\n";
-        out << "invSuffix "  << item.affixSuffix  << "\n";
-        out << "invBaseName "<< item.baseName     << "\n";
+        out << "invPrefix "   << escapeToken(item.affixPrefix) << "\n";
+        out << "invSuffix "   << escapeToken(item.affixSuffix) << "\n";
+        out << "invBaseName " << escapeToken(item.baseName)    << "\n";
     }
 
-    // BuildingSystem (V7+)
     if (buildingLines) {
         out << "buildingLineCount " << buildingLines->size() << "\n";
         for (const auto& line : *buildingLines)
@@ -215,16 +368,14 @@ void SaveManager::save(const Player& player, const std::vector<Quest>& quests, Z
     std::string payload = out.str();
     uint32_t chk = checksumPayload(payload);
 
-    // Atomic write: temp file then rename.
-    std::string tmpPath = path + ".tmp";
-    FILE* f = fopen(tmpPath.c_str(), "w");
-    if (!f) return;
-    fprintf(f, "DARKNET_SAVE_V%d\n", SAVE_VERSION);
-    fprintf(f, "checksum %08x\n", chk);
-    fwrite(payload.c_str(), 1, payload.size(), f);
-    fclose(f);
-    std::remove(path.c_str());
-    std::rename(tmpPath.c_str(), path.c_str());
+    std::ostringstream fileBuf;
+    fileBuf << "DARKNET_SAVE_V" << SAVE_VERSION << "\n";
+    char chkBuf[16] = {};
+    snprintf(chkBuf, sizeof(chkBuf), "%08x", chk);
+    fileBuf << "checksum " << chkBuf << "\n";
+    fileBuf << payload;
+
+    atomicWriteBinary(path, fileBuf.str());
 }
 
 // ─── Load ────────────────────────────────────────────────────────────────────
@@ -232,317 +383,425 @@ void SaveManager::save(const Player& player, const std::vector<Quest>& quests, Z
 bool SaveManager::load(Player& player, std::vector<Quest>& quests, ZoneID& zone, int slot,
                        int* gameTotalKillsOut,
                        std::vector<std::string>* buildingLinesOut,
-                       int* ngPlusOut) {
+                       int* ngPlusOut,
+                       SaveGameMeta* metaOut) {
+    if (!isValidSlot(slot)) return false;
     std::string path = slotPath(slot);
-    FILE* f = fopen(path.c_str(), "r");
-
-    // Fallback to legacy single file for slot 0
-    if (!f && slot == 0) {
-        f = fopen(saveFile, "r");
-    }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f && slot == 0) f = std::fopen(saveFile, "rb");
     if (!f) return false;
 
-    // Read and validate header version.
-    char header[64] = {};
-    if (!fgets(header, sizeof(header), f)) { fclose(f); return false; }
+    std::string raw;
+    char chunk[4096];
+    size_t nread;
+    while ((nread = std::fread(chunk, 1, sizeof(chunk), f)) > 0)
+        raw.append(chunk, nread);
+    std::fclose(f);
+
+    // Normalize CRLF -> LF so checksum matches across Windows/Linux saves.
+    raw = stripCR(raw);
+    if (raw.empty()) return false;
+
+    size_t nl1 = raw.find('\n');
+    std::string header = (nl1 == std::string::npos) ? raw : raw.substr(0, nl1);
     int version = parseVersionHeader(header);
-    if (version == 0 || version > SAVE_VERSION || version < 4) {
-        fclose(f);
-        return false;   // unknown, future or too-old format
-    }
+    if (version == 0 || version > SAVE_VERSION || version < 4) return false;
 
-    // Optional checksum line (V7+). If present, validate the payload.
-    long payloadOffset = ftell(f);
-    uint32_t expectedChecksum = 0;
+    size_t payloadStart = (nl1 == std::string::npos) ? raw.size() : nl1 + 1;
     bool hasChecksum = false;
-    char line[64] = {};
-    if (fgets(line, sizeof(line), f)) {
-        if (std::strncmp(line, "checksum ", 9) == 0) {
-            expectedChecksum = static_cast<uint32_t>(std::strtoul(line + 9, nullptr, 16));
+    uint32_t expectedChecksum = 0;
+
+    if (payloadStart < raw.size()) {
+        size_t nl2 = raw.find('\n', payloadStart);
+        std::string secondLine = (nl2 == std::string::npos)
+            ? raw.substr(payloadStart)
+            : raw.substr(payloadStart, nl2 - payloadStart);
+        if (secondLine.rfind("checksum ", 0) == 0) {
+            expectedChecksum = static_cast<uint32_t>(
+                std::strtoul(secondLine.c_str() + 9, nullptr, 16));
             hasChecksum = true;
-            payloadOffset = ftell(f);
+            payloadStart = (nl2 == std::string::npos) ? raw.size() : nl2 + 1;
         }
     }
 
-    int  slotRead = 0, zoneInt = 0;
-    char dateBuf[256] = {};
+    std::string payload = raw.substr(payloadStart);
+    // Validate checksum BEFORE mutating any live game state.
+    if (hasChecksum && checksumPayload(payload) != expectedChecksum) {
+        return false;
+    }
 
-    // Try to parse new format first
-    char key[64];   // (o antigo `val` sumiu junto com o fscanf que engolia a linha seguinte)
-    bool hasCredits = false, hasEvolution = false;
-    int   savedClass = -1;
+    // Parse into temporary objects; commit only on full success.
+    Player tmpPlayer = player;
+    tmpPlayer.equipBag.clear();
+    tmpPlayer.inventory.clear();
+    tmpPlayer.equippedWeapon = Equipment{};
+    tmpPlayer.equippedArmor  = Equipment{};
+    tmpPlayer.equippedImplant = Equipment{};
+    std::vector<Quest> tmpQuests = quests;
+    ZoneID tmpZone = zone;
+    std::vector<std::string> tmpBuildings;
+    SaveGameMeta tmpMeta;
+    tmpMeta.loaded = true;
+    tmpMeta.loadedVersion = version;
+
+    int savedClass = -1;
     float bMax = 0, bDmg = 0, bSpd = 0, bRng = 0, bDef = 0;
-    int   loadedGameTotalKills = 0;
+    float cdEvo = 1.0f, cdFusion = 1.0f;
     Equipment loadedWeapon, loadedArmor, loadedImplant;
-    int   equipBagRemaining = 0;
-    int   inventoryV2Remaining = 0;
-    int   buildingLinesRemaining = 0;
-    Item  inventoryV2Item;
+    int equipBagRemaining = 0;
+    int invV2Remaining = 0;
+    bool invV2Active = false;
+    Item pendingInvItem;
+    int questRemaining = 0;
+    int bdgRemaining = 0;
+    int ownedCosmRemaining = 0;
+    int achRemaining = 0;
 
-    // Limpa listas para evitar contaminacao de estado anterior (P0)
-    player.equipBag.clear();
-    player.inventory.clear();
-    if (buildingLinesOut) buildingLinesOut->clear();
-    loadedWeapon = loadedArmor = loadedImplant = Equipment{};
+    std::istringstream iss(payload);
+    std::string line;
+    while (std::getline(iss, line)) {
+        if (line.empty()) continue;
+        size_t sp = line.find(' ');
+        std::string key = (sp == std::string::npos) ? line : line.substr(0, sp);
+        std::string val = (sp == std::string::npos) ? ""   : line.substr(sp + 1);
 
-    // Parse payload from after the header (and optional checksum line).
-    std::fseek(f, payloadOffset, SEEK_SET);
-
-    while (fscanf(f, " %63s", key) == 1) {
-        if (strcmp(key,"slot")==0)          { fscanf(f," %d",&slotRead); }
-        else if (strcmp(key,"saveDate")==0) { fscanf(f," %255[^\n]",dateBuf); }
-        else if (strcmp(key,"posX")==0)     { fscanf(f," %f",&player.position.x); }
-        else if (strcmp(key,"posY")==0)     { fscanf(f," %f",&player.position.y); }
-        else if (strcmp(key,"health")==0)   { fscanf(f," %f",&player.health); }
-        else if (strcmp(key,"maxHealth")==0){ fscanf(f," %f",&player.maxHealth); }
-        else if (strcmp(key,"attackDamage")==0){ fscanf(f," %f",&player.attackDamage); }
-        else if (strcmp(key,"attackRange")==0) { fscanf(f," %f",&player.attackRange); }
-        else if (strcmp(key,"speed")==0)    { fscanf(f," %f",&player.speed); }
-        else if (strcmp(key,"defense")==0)  { fscanf(f," %f",&player.defense); }
-        else if (strcmp(key,"charClass")==0)       { fscanf(f," %d",&savedClass); }
-        else if (strcmp(key,"baseMaxHealth")==0)   { fscanf(f," %f",&bMax); }
-        else if (strcmp(key,"baseAttackDamage")==0){ fscanf(f," %f",&bDmg); }
-        else if (strcmp(key,"baseSpeed")==0)       { fscanf(f," %f",&bSpd); }
-        else if (strcmp(key,"baseAttackRange")==0) { fscanf(f," %f",&bRng); }
-        else if (strcmp(key,"baseDefense")==0)     { fscanf(f," %f",&bDef); }
-        else if (strcmp(key,"level")==0)    { fscanf(f," %d",&player.level); }
-        else if (strcmp(key,"xp")==0)       { fscanf(f," %d",&player.xp); }
-        else if (strcmp(key,"xpToNext")==0) { fscanf(f," %d",&player.xpToNextLevel); }
-        else if (strcmp(key,"credits")==0)  { fscanf(f," %d",&player.credits); hasCredits=true; }
-        else if (strcmp(key,"totalKills")==0){ fscanf(f," %d",&player.totalKills); }
-        else if (strcmp(key,"gameTotalKills")==0){ fscanf(f," %d",&loadedGameTotalKills); }
-        else if (strcmp(key,"ngPlus")==0){ int ng=0; fscanf(f," %d",&ng); if (ngPlusOut) *ngPlusOut = (ng < 0 ? 0 : ng); }
-        else if (strcmp(key,"zone")==0)     { fscanf(f," %d",&zoneInt); zone=clampZone(zoneInt); }
-        else if (strcmp(key,"evolutionPath")==0){ int ep=0; fscanf(f," %d",&ep); player.evolutionPath=clampEvolutionPath(ep); hasEvolution=true; }
-        else if (strcmp(key,"evolutionTier")==0){ fscanf(f," %d",&player.evolutionTier); }
-        else if (strcmp(key,"skillPoints")==0){
-            int sp = 0; fscanf(f," %d",&sp);
-            if (sp < 0) sp = 0;
-            if (sp > 4096) sp = 4096;
-            player.skillPoints = sp;
-        }
-        else if (strcmp(key,"perkMask")==0){
-            int pm = 0; fscanf(f," %d",&pm);
-            if (pm < 0) pm = 0;
-            if (pm > (1 << SkillTree::PERK_COUNT) - 1) pm = (1 << SkillTree::PERK_COUNT) - 1;
-            player.perkMask = static_cast<uint32_t>(pm);
-        }
-        else if (strcmp(key,"weaponId")==0){
-            char buf[128] = {}; fscanf(f," %127[^\n]",buf);
-            loadedWeapon = resolveEquipById(buf);
-        }
-        else if (strcmp(key,"armorId")==0){
-            char buf[128] = {}; fscanf(f," %127[^\n]",buf);
-            loadedArmor = resolveEquipById(buf);
-        }
-        else if (strcmp(key,"implantId")==0){
-            char buf[128] = {}; fscanf(f," %127[^\n]",buf);
-            loadedImplant = resolveEquipById(buf);
-        }
-        else if (strcmp(key,"weaponUpgrade")==0){ fscanf(f," %d",&loadedWeapon.upgradeLevel); }
-        else if (strcmp(key,"weaponPrimary")==0){ fscanf(f," %f",&loadedWeapon.primary); }
-        else if (strcmp(key,"weaponSecondary")==0){ fscanf(f," %f",&loadedWeapon.secondary); }
-        else if (strcmp(key,"armorUpgrade")==0){ fscanf(f," %d",&loadedArmor.upgradeLevel); }
-        else if (strcmp(key,"armorPrimary")==0){ fscanf(f," %f",&loadedArmor.primary); }
-        else if (strcmp(key,"armorSecondary")==0){ fscanf(f," %f",&loadedArmor.secondary); }
-        else if (strcmp(key,"implantUpgrade")==0){ fscanf(f," %d",&loadedImplant.upgradeLevel); }
-        else if (strcmp(key,"implantPrimary")==0){ fscanf(f," %f",&loadedImplant.primary); }
-        else if (strcmp(key,"implantSecondary")==0){ fscanf(f," %f",&loadedImplant.secondary); }
-        else if (strcmp(key,"weaponName")==0){   // legado V4: nome de exibicao
-            char buf[128] = {}; fscanf(f," %127[^\n]",buf);   // nomes tem ESPACO ("Pistola Plasma")
-            loadedWeapon = resolveEquipByName(buf);
-        }
-        else if (strcmp(key,"armorName")==0){   // legado V4
-            char buf[128] = {}; fscanf(f," %127[^\n]",buf);   // nomes tem ESPACO ("Pistola Plasma")
-            loadedArmor = resolveEquipByName(buf);
-        }
-        else if (strcmp(key,"implantName")==0){   // legado V4
-            char buf[128] = {}; fscanf(f," %127[^\n]",buf);   // nomes tem ESPACO ("Pistola Plasma")
-            loadedImplant = resolveEquipByName(buf);
-        }
-        else if (strcmp(key,"equipBagCount")==0){
-            fscanf(f," %d",&equipBagRemaining);
-            if (equipBagRemaining < 0) equipBagRemaining = 0;
-            if (equipBagRemaining > 4096) equipBagRemaining = 4096;
-            player.equipBag.clear();
-        }
-        else if (strcmp(key,"equipBag")==0 && equipBagRemaining > 0){
-            char buf[128] = {}; int up=0, slotInt=0; float pri=0, sec=0;
-            fscanf(f," %127s %d %f %f %d",buf,&up,&pri,&sec,&slotInt);
-            Equipment eq = resolveEquipById(buf);
-            if (eq.isEmpty()) eq = resolveEquipByName(buf);
-            if (!eq.isEmpty()) {
-                eq.upgradeLevel = up;
-                eq.primary = pri;
-                eq.secondary = sec;
-                eq.slot = static_cast<EquipSlot>(slotInt);
-                player.equipBag.push_back(eq);
+        try {
+            if (key == "slot" || key == "saveDate") { /* metadata */ }
+            else if (key == "posX")             tmpPlayer.position.x = std::stof(val);
+            else if (key == "posY")             tmpPlayer.position.y = std::stof(val);
+            else if (key == "health")           tmpPlayer.health = std::stof(val);
+            else if (key == "maxHealth")        tmpPlayer.maxHealth = std::stof(val);
+            else if (key == "attackDamage")     tmpPlayer.attackDamage = std::stof(val);
+            else if (key == "attackRange")      tmpPlayer.attackRange = std::stof(val);
+            else if (key == "speed")            tmpPlayer.speed = std::stof(val);
+            else if (key == "defense")          tmpPlayer.defense = std::stof(val);
+            else if (key == "charClass")        savedClass = std::stoi(val);
+            else if (key == "baseMaxHealth")    bMax = std::stof(val);
+            else if (key == "baseAttackDamage") bDmg = std::stof(val);
+            else if (key == "baseSpeed")        bSpd = std::stof(val);
+            else if (key == "baseAttackRange")  bRng = std::stof(val);
+            else if (key == "baseDefense")      bDef = std::stof(val);
+            else if (key == "level")            tmpPlayer.level = std::max(1, std::stoi(val));
+            else if (key == "xp")               tmpPlayer.xp = std::max(0, std::stoi(val));
+            else if (key == "xpToNext")         tmpPlayer.xpToNextLevel = std::max(1, std::stoi(val));
+            else if (key == "credits")          tmpPlayer.credits = std::max(0, std::stoi(val));
+            else if (key == "totalKills")       tmpPlayer.totalKills = std::max(0, std::stoi(val));
+            else if (key == "gameTotalKills")   tmpMeta.gameTotalKills = std::max(0, std::stoi(val));
+            else if (key == "totalDeaths")      tmpMeta.totalDeaths = std::max(0, std::stoi(val));
+            else if (key == "bossesKilled")     tmpMeta.bossesKilled = std::max(0, std::stoi(val));
+            else if (key == "portalsSealed")    tmpMeta.portalsSealed = std::max(0, std::stoi(val));
+            else if (key == "difficultyLevel")  tmpMeta.difficultyLevel = std::clamp(std::stoi(val), 0, 4);
+            else if (key == "playMinutes")      tmpMeta.playMinutes = std::max(0.0f, std::stof(val));
+            else if (key == "ngPlus")           tmpMeta.ngPlus = std::max(0, std::stoi(val));
+            else if (key == "zone")             tmpZone = clampZone(std::stoi(val));
+            else if (key == "evolutionPath")    tmpPlayer.evolutionPath = clampEvolutionPath(std::stoi(val));
+            else if (key == "evolutionTier")    tmpPlayer.evolutionTier = std::max(0, std::stoi(val));
+            else if (key == "cdEvoMult")        { cdEvo = std::clamp(std::stof(val), 0.35f, 1.0f); tmpMeta.cdEvoMult = cdEvo; }
+            else if (key == "cdFusionMult")     { cdFusion = std::clamp(std::stof(val), 0.35f, 1.0f); tmpMeta.cdFusionMult = cdFusion; }
+            else if (key == "skillPoints")      tmpPlayer.skillPoints = std::clamp(std::stoi(val), 0, 4096);
+            else if (key == "perkMask") {
+                int pm = std::stoi(val);
+                int maxMask = (1 << SkillTree::PERK_COUNT) - 1;
+                tmpPlayer.perkMask = static_cast<uint32_t>(std::clamp(pm, 0, maxMask));
             }
-            --equipBagRemaining;
-        }
-        else if (strcmp(key,"questCount")==0){
-            int qc=0; fscanf(f," %d",&qc);
-            // Save e texto puro e editavel: sem teto, um `questCount 2000000000`
-            // travava o jogo num loop de bilhoes de iteracoes.
-            if (qc < 0) qc = 0;
-            if (qc > 4096) qc = 4096;
-            for (int i=0;i<qc;++i) {
-                char qid[64]; int cur=0,comp=0,rew=0;
-                fscanf(f," quest %63s %d %d %d",qid,&cur,&comp,&rew);
-                for (auto& q : quests) {
-                    if (q.id==std::string(qid)) {
-                        q.current=cur; q.completed=comp!=0; q.rewardGiven=rew!=0; break;
+            // V8 extended meta
+            else if (key == "pendingLevelUps")    tmpMeta.pendingLevelUps = std::max(0, std::stoi(val));
+            else if (key == "pendingEvolutions")  tmpMeta.pendingEvolutions = std::max(0, std::stoi(val));
+            else if (key == "owPhase")            tmpMeta.owPhase = std::max(0, std::stoi(val));
+            else if (key == "owPhaseKills")       tmpMeta.owPhaseKills = std::max(0, std::stoi(val));
+            else if (key == "owKillsAtStart")     tmpMeta.owKillsAtStart = std::max(0, std::stoi(val));
+            else if (key == "owBossDown")         tmpMeta.owBossDown = (std::stoi(val) != 0);
+            else if (key == "storyChapter")       tmpMeta.storyChapter = std::max(1, std::stoi(val));
+            else if (key == "finalBossSpawned")   tmpMeta.finalBossSpawned = (std::stoi(val) != 0);
+            else if (key == "bossPowersAbsorbed") tmpMeta.bossPowersAbsorbed = std::max(0, std::stoi(val));
+            else if (key == "omegaKillThreshold") tmpMeta.omegaKillThreshold = std::max(1, std::stoi(val));
+            else if (key == "materialMetal")      tmpMeta.materialMetal = std::max(0, std::stoi(val));
+            else if (key == "materialCarapace")   tmpMeta.materialCarapace = std::max(0, std::stoi(val));
+            else if (key == "playerResources") {
+                std::sscanf(val.c_str(), "%d %d %d %d %d",
+                            &tmpMeta.playerResources[0], &tmpMeta.playerResources[1],
+                            &tmpMeta.playerResources[2], &tmpMeta.playerResources[3],
+                            &tmpMeta.playerResources[4]);
+            }
+            else if (key == "totalCreditsEarned") tmpMeta.totalCreditsEarned = std::max(0, std::stoi(val));
+            else if (key == "cosmeticColor") {
+                int has = 0, r = 255, g = 255, b = 255, a = 255;
+                if (std::sscanf(val.c_str(), "%d %d %d %d %d", &has, &r, &g, &b, &a) == 5) {
+                    tmpMeta.hasCosmeticColor = (has != 0);
+                    tmpMeta.playerColor = { (unsigned char)std::clamp(r, 0, 255),
+                                            (unsigned char)std::clamp(g, 0, 255),
+                                            (unsigned char)std::clamp(b, 0, 255),
+                                            (unsigned char)std::clamp(a, 0, 255) };
+                }
+            }
+            else if (key == "ownedCosmeticsCount") {
+                ownedCosmRemaining = std::clamp(std::stoi(val), 0, 128);
+            }
+            else if (key == "ownedCosm" && ownedCosmRemaining > 0) {
+                tmpMeta.ownedCosmetics.push_back(val);
+                --ownedCosmRemaining;
+            }
+            else if (key == "tutorialState") {
+                int rg = 0, sk = 0, act = 1, st = 0;
+                if (std::sscanf(val.c_str(), "%d %d %d %d", &rg, &sk, &act, &st) == 4) {
+                    tmpMeta.tutorialRewardGiven = (rg != 0);
+                    tmpMeta.tutorialSkipped     = (sk != 0);
+                    tmpMeta.tutorialActive      = (act != 0);
+                    tmpMeta.tutorialStep        = std::max(0, st);
+                }
+            }
+            else if (key == "achUnlockedCount") {
+                achRemaining = std::clamp(std::stoi(val), 0, 256);
+            }
+            else if (key == "achUnlocked" && achRemaining > 0) {
+                tmpMeta.unlockedAchievements.push_back(val);
+                --achRemaining;
+            }
+            else if (key == "zonesVisitedSet") tmpMeta.zonesVisitedSet = std::stoi(val);
+            else if (key == "threatLevel")     tmpMeta.threatLevel = std::max(1, std::stoi(val));
+            else if (key == "worldSeed")       tmpMeta.worldSeed = static_cast<unsigned>(std::strtoul(val.c_str(), nullptr, 10));
+            // V8 full equipment
+            else if (key == "weaponV8")  loadedWeapon  = parseEquipFull(val);
+            else if (key == "armorV8")   loadedArmor   = parseEquipFull(val);
+            else if (key == "implantV8") loadedImplant = parseEquipFull(val);
+            else if (key == "equipBagV8Count") {
+                equipBagRemaining = std::clamp(std::stoi(val), 0, 4096);
+                tmpPlayer.equipBag.clear();
+            }
+            else if (key == "equipBagV8" && equipBagRemaining > 0) {
+                Equipment eq = parseEquipFull(val);
+                if (!eq.isEmpty()) tmpPlayer.equipBag.push_back(eq);
+                --equipBagRemaining;
+            }
+            // Legacy V4-V7 equipment fallback
+            else if (key == "weaponId" || key == "weaponName")   loadedWeapon  = resolveEquipById(val.c_str());
+            else if (key == "armorId"  || key == "armorName")    loadedArmor   = resolveEquipById(val.c_str());
+            else if (key == "implantId"|| key == "implantName")  loadedImplant = resolveEquipById(val.c_str());
+            else if (key == "weaponUpgrade")    loadedWeapon.upgradeLevel  = std::clamp(std::stoi(val), 0, 3);
+            else if (key == "weaponPrimary")    loadedWeapon.primary       = std::stof(val);
+            else if (key == "weaponSecondary")  loadedWeapon.secondary     = std::stof(val);
+            else if (key == "armorUpgrade")     loadedArmor.upgradeLevel   = std::clamp(std::stoi(val), 0, 3);
+            else if (key == "armorPrimary")     loadedArmor.primary        = std::stof(val);
+            else if (key == "armorSecondary")   loadedArmor.secondary      = std::stof(val);
+            else if (key == "implantUpgrade")   loadedImplant.upgradeLevel = std::clamp(std::stoi(val), 0, 3);
+            else if (key == "implantPrimary")   loadedImplant.primary      = std::stof(val);
+            else if (key == "implantSecondary") loadedImplant.secondary    = std::stof(val);
+            else if (key == "equipBagCount") {
+                equipBagRemaining = std::clamp(std::stoi(val), 0, 4096);
+                tmpPlayer.equipBag.clear();
+            }
+            else if (key == "equipBag" && equipBagRemaining > 0) {
+                char buf[128] = {}; int up = 0, slotInt = 0; float pri = 0, sec = 0;
+                if (std::sscanf(val.c_str(), "%127s %d %f %f %d", buf, &up, &pri, &sec, &slotInt) == 5) {
+                    Equipment eq = resolveEquipById(buf);
+                    if (!eq.isEmpty()) {
+                        eq.upgradeLevel = std::clamp(up, 0, 3);
+                        eq.primary = pri; eq.secondary = sec;
+                        if (slotInt >= 0 && slotInt <= static_cast<int>(EquipSlot::Implant))
+                            eq.slot = static_cast<EquipSlot>(slotInt);
+                        tmpPlayer.equipBag.push_back(eq);
                     }
+                }
+                --equipBagRemaining;
+            }
+            // Quests
+            else if (key == "questCount") {
+                questRemaining = std::clamp(std::stoi(val), 0, 4096);
+            }
+            else if (key == "quest" && questRemaining > 0) {
+                char qid[64] = {}; int cur = 0, comp = 0, rew = 0;
+                if (std::sscanf(val.c_str(), "%63s %d %d %d", qid, &cur, &comp, &rew) == 4) {
+                    for (auto& q : tmpQuests) {
+                        if (q.id == std::string(qid)) {
+                            q.current = std::max(0, cur);
+                            q.completed = (comp != 0);
+                            q.rewardGiven = (rew != 0);
+                            break;
+                        }
+                    }
+                }
+                --questRemaining;
+            }
+            // Legacy inventory
+            else if (key == "inventory") {
+                std::istringstream iv(val);
+                int invSz = 0; iv >> invSz;
+                invSz = std::clamp(invSz, 0, 4096);
+                tmpPlayer.inventory.clear();
+                for (int i = 0; i < invSz; ++i) {
+                    int type = 0;
+                    if (!(iv >> type)) break;
+                    if (type < 0 || type >= ITEM_TYPE_COUNT) continue;
+                    Item item;
+                    item.position = tmpPlayer.position;
+                    item.initFromType(static_cast<ItemType>(type));
+                    item.pickedUp = true;
+                    tmpPlayer.inventory.push_back(item);
+                }
+            }
+            // Inventory V2 (properly reconstructs canonical name/color/rarityColor)
+            else if (key == "inventoryV2") {
+                invV2Remaining = std::clamp(std::stoi(val), 0, 4096);
+                tmpPlayer.inventory.clear();
+            }
+            else if (key == "invItm" && invV2Remaining > 0) {
+                int type = 0, rarity = 0, value = 0;
+                float bd = 0, bh = 0, bs = 0, bdef = 0, bc = 0, bv = 0;
+                if (std::sscanf(val.c_str(), "%d %d %d %f %f %f %f %f %f",
+                                &type, &rarity, &value, &bd, &bh, &bs, &bdef, &bc, &bv) == 9) {
+                    pendingInvItem = Item{};
+                    pendingInvItem.position = tmpPlayer.position;
+                    ItemType safeType = (type >= 0 && type < ITEM_TYPE_COUNT)
+                        ? static_cast<ItemType>(type) : ItemType::ScrapMetal;
+                    pendingInvItem.initFromType(safeType);
+                    if (rarity >= 0 && rarity <= (int)ItemRarity::Omega)
+                        pendingInvItem.rarity = static_cast<ItemRarity>(rarity);
+                    pendingInvItem.rarityColor = Item::rarityToColor(pendingInvItem.rarity);
+                    pendingInvItem.value = value;
+                    pendingInvItem.bonusDamage = bd;
+                    pendingInvItem.bonusHealth = bh;
+                    pendingInvItem.bonusSpeed = bs;
+                    pendingInvItem.bonusDefense = bdef;
+                    pendingInvItem.bonusCrit = bc;
+                    pendingInvItem.bonusVampirism = bv;
+                    pendingInvItem.pickedUp = true;
+                    invV2Active = true;
+                }
+            }
+            else if (key == "invPrefix" && invV2Active) {
+                pendingInvItem.affixPrefix = val;
+            }
+            else if (key == "invSuffix" && invV2Active) {
+                pendingInvItem.affixSuffix = val;
+            }
+            else if (key == "invBaseName" && invV2Active) {
+                if (!val.empty()) pendingInvItem.baseName = val;
+                std::string rebuilt;
+                if (!pendingInvItem.affixPrefix.empty()) rebuilt += pendingInvItem.affixPrefix + " ";
+                rebuilt += pendingInvItem.baseName.empty() ? pendingInvItem.name : pendingInvItem.baseName;
+                if (!pendingInvItem.affixSuffix.empty()) rebuilt += " " + pendingInvItem.affixSuffix;
+                pendingInvItem.name = rebuilt;
+                pendingInvItem.affixCount =
+                    (!pendingInvItem.affixPrefix.empty() ? 1 : 0) +
+                    (!pendingInvItem.affixSuffix.empty() ? 1 : 0);
+                tmpPlayer.inventory.push_back(pendingInvItem);
+                invV2Active = false;
+                --invV2Remaining;
+            }
+            // Buildings
+            else if (key == "buildingLineCount") {
+                bdgRemaining = std::clamp(std::stoi(val), 0, 8192);
+                tmpBuildings.clear();
+            }
+            else if (key == "bdg" && bdgRemaining > 0) {
+                tmpBuildings.push_back(val);
+                --bdgRemaining;
+            }
+        } catch (...) {
+            // Skip malformed single line gracefully without crashing
+        }
+    }
+
+    // Legacy < V8 coordinate migration: old hub was (4096, 4096), new hub is (12288, 12288)
+    if (version < 8) {
+        const float shift = 8192.0f;
+        tmpPlayer.position.x += shift;
+        tmpPlayer.position.y += shift;
+        tmpMeta.coordMigrated = true;
+        for (auto& bl : tmpBuildings) {
+            if (bl.rfind("bld ", 0) == 0 || bl.rfind("tnk ", 0) == 0 || bl.rfind("sol ", 0) == 0) {
+                std::istringstream bis(bl);
+                std::string tag; float x = 0, y = 0;
+                if (bis >> tag >> x >> y) {
+                    std::string rest;
+                    std::getline(bis, rest);
+                    std::ostringstream bos;
+                    bos << tag << " " << (x + shift) << " " << (y + shift) << rest;
+                    bl = bos.str();
                 }
             }
         }
-        else if (strcmp(key,"inventory")==0){
-            int invSz=0; fscanf(f," %d",&invSz);
-            if (invSz < 0) invSz = 0;
-            if (invSz > 4096) invSz = 4096;   // idem: teto contra save corrompido
-            player.inventory.clear();
-            for (int i=0;i<invSz;++i) {
-                int type=0; fscanf(f," %d",&type);
-                // enum fora de faixa vira lixo nos switch de render/uso
-                if (type < 0 || type > (int)ItemType::DragonSlayer) continue;
-                Item item = Item::createRandom(player.position);
-                item.type = static_cast<ItemType>(type);
-                item.pickedUp = true;
-                player.inventory.push_back(item);
-            }
-        }
-        else if (strcmp(key,"inventoryV2")==0){
-            fscanf(f," %d",&inventoryV2Remaining);
-            if (inventoryV2Remaining < 0) inventoryV2Remaining = 0;
-            if (inventoryV2Remaining > 4096) inventoryV2Remaining = 4096;
-            player.inventory.clear();
-        }
-        else if (strcmp(key,"invItm")==0 && inventoryV2Remaining > 0){
-            int type=0, rarity=0, value=0;
-            float bd=0,bh=0,bs=0,bdef=0,bc=0,bv=0;
-            fscanf(f," %d %d %d %f %f %f %f %f %f",
-                   &type,&rarity,&value,&bd,&bh,&bs,&bdef,&bc,&bv);
-            inventoryV2Item = Item::createRandom(player.position);
-            if (type >= 0 && type <= (int)ItemType::DragonSlayer)
-                inventoryV2Item.type = static_cast<ItemType>(type);
-            if (rarity >= 0 && rarity <= (int)ItemRarity::Omega)
-                inventoryV2Item.rarity = static_cast<ItemRarity>(rarity);
-            inventoryV2Item.value = value;
-            inventoryV2Item.bonusDamage = bd;
-            inventoryV2Item.bonusHealth = bh;
-            inventoryV2Item.bonusSpeed = bs;
-            inventoryV2Item.bonusDefense = bdef;
-            inventoryV2Item.bonusCrit = bc;
-            inventoryV2Item.bonusVampirism = bv;
-            inventoryV2Item.pickedUp = true;
-        }
-        else if (strcmp(key,"invPrefix")==0 && inventoryV2Remaining > 0){
-            char buf[128] = {}; fscanf(f,"%127[^\n]",buf);
-            if (buf[0]==' ') inventoryV2Item.affixPrefix = buf+1;
-            else inventoryV2Item.affixPrefix = buf;
-        }
-        else if (strcmp(key,"invSuffix")==0 && inventoryV2Remaining > 0){
-            char buf[128] = {}; fscanf(f,"%127[^\n]",buf);
-            if (buf[0]==' ') inventoryV2Item.affixSuffix = buf+1;
-            else inventoryV2Item.affixSuffix = buf;
-        }
-        else if (strcmp(key,"invBaseName")==0 && inventoryV2Remaining > 0){
-            char buf[128] = {}; fscanf(f,"%127[^\n]",buf);
-            if (buf[0]==' ') inventoryV2Item.baseName = buf+1;
-            else inventoryV2Item.baseName = buf;
-            player.inventory.push_back(inventoryV2Item);
-            --inventoryV2Remaining;
-        }
-        else if (strcmp(key,"buildingLineCount")==0){
-            fscanf(f," %d",&buildingLinesRemaining);
-            if (buildingLinesRemaining < 0) buildingLinesRemaining = 0;
-            if (buildingLinesRemaining > 8192) buildingLinesRemaining = 8192;
-            if (buildingLinesOut) buildingLinesOut->clear();
-        }
-        else if (strcmp(key,"bdg")==0 && buildingLinesRemaining > 0){
-            char buf[1024] = {}; fscanf(f," %1023[^\n]",buf);
-            if (buildingLinesOut) {
-                if (buf[0]==' ') buildingLinesOut->push_back(buf+1);
-                else buildingLinesOut->push_back(buf);
-            }
-            --buildingLinesRemaining;
-        }
-        else {
-            skipRestOfLine(f);   // pula so o resto DESTA linha (o formato antigo com espaco engolia a PROXIMA)
-        }
     }
 
-    // Validate checksum if present (V7+). Corrupted/tampered payload is rejected.
-    if (hasChecksum) {
-        std::fseek(f, payloadOffset, SEEK_SET);
-        uint32_t computed = 0x811c9dc5u;
-        int c;
-        while ((c = std::fgetc(f)) != EOF) {
-            computed ^= static_cast<uint32_t>(static_cast<uint8_t>(c));
-            computed *= 0x01000193u;
-        }
-        if (computed != expectedChecksum) {
-            fclose(f);
-            return false;
-        }
-    }
-
-    fclose(f);
-
-    // Restaura CLASSE + stats BASE (com o gear ja equipado acima), recalculando os
-    // efetivos corretamente — sem isso o "continuar" voltava como Soldado nivel-base.
+    tmpPlayer.cdEvoMult = cdEvo;
+    tmpPlayer.cdFusionMult = cdFusion;
     if (savedClass >= 0) {
-        float keepHealth = player.health;
-        player.loadSavedProgress(clampCharacterClass(savedClass), bMax, bDmg, bSpd, bRng, bDef);
-        player.health = (keepHealth > 0.0f && keepHealth <= player.maxHealth) ? keepHealth : player.maxHealth;
+        float keepHealth = tmpPlayer.health;
+        tmpPlayer.loadSavedProgress(clampCharacterClass(savedClass), bMax, bDmg, bSpd, bRng, bDef);
+        tmpPlayer.health = (keepHealth > 0.0f && keepHealth <= tmpPlayer.maxHealth)
+            ? keepHealth : tmpPlayer.maxHealth;
     }
-    // Equipa gear carregado (V7: com upgrade/primary/secondary; V5/V6: so ID)
-    if (!loadedWeapon.isEmpty())  player.equipItem(loadedWeapon);
-    if (!loadedArmor.isEmpty())   player.equipItem(loadedArmor);
-    if (!loadedImplant.isEmpty()) player.equipItem(loadedImplant);
-    player.refreshSkillVectors();   // perks carregados: reaplica mods de skill
+    // Equip cleanly without pushing stale gear into equipBag
+    tmpPlayer.equippedWeapon  = loadedWeapon;
+    tmpPlayer.equippedArmor   = loadedArmor;
+    tmpPlayer.equippedImplant = loadedImplant;
+    tmpPlayer.applyEquipmentStats();
+    tmpPlayer.refreshSkillVectors();
 
-    if (gameTotalKillsOut) *gameTotalKillsOut = loadedGameTotalKills;
+    // Atomic commit into live game objects
+    player = std::move(tmpPlayer);
+    quests = std::move(tmpQuests);
+    zone = tmpZone;
+    if (buildingLinesOut) *buildingLinesOut = std::move(tmpBuildings);
+    if (gameTotalKillsOut) *gameTotalKillsOut = tmpMeta.gameTotalKills;
+    if (ngPlusOut) *ngPlusOut = tmpMeta.ngPlus;
+    if (metaOut) *metaOut = std::move(tmpMeta);
     return true;
 }
 
 // ─── Slot utilities ───────────────────────────────────────────────────────────
 
 bool SaveManager::hasSave(int slot) {
+    if (!isValidSlot(slot)) return false;
     std::string path = slotPath(slot);
-    FILE* f = fopen(path.c_str(),"r");
-    if (f) { fclose(f); return true; }
-    if (slot == 0) return exists();
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (f) { std::fclose(f); return true; }
+    if (slot == 0) {
+        f = std::fopen(saveFile, "rb");
+        if (f) { std::fclose(f); return true; }
+    }
     return false;
 }
 
 void SaveManager::deleteSave(int slot) {
     if (!isValidSlot(slot)) return;
     std::string path = slotPath(slot);
-    remove(path.c_str());
+    std::remove(path.c_str());
 }
 
 SaveSlotInfo SaveManager::getSlotInfo(int slot) {
     SaveSlotInfo info;
     info.slot = slot;
+    if (!isValidSlot(slot)) return info;
     std::string path = slotPath(slot);
-    FILE* f = fopen(path.c_str(),"r");
-    if (slot == 0 && !f) f = fopen(saveFile,"r");
-    if (!f) { info.exists=false; return info; }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (slot == 0 && !f) f = std::fopen(saveFile, "rb");
+    if (!f) { info.exists = false; return info; }
     info.exists = true;
 
-    char header[64]={};
-    fgets(header, sizeof(header), f);
-    char key[64], val[256];
-    while (fscanf(f," %63s",key)==1) {
-        if      (strcmp(key,"level")==0)       fscanf(f," %d",&info.playerLevel);
-        else if (strcmp(key,"totalKills")==0)  fscanf(f," %d",&info.totalKills);
-        else if (strcmp(key,"zone")==0)        fscanf(f," %d",&info.currentZone);
-        else if (strcmp(key,"playMinutes")==0) fscanf(f," %f",&info.playMinutes);
-        else if (strcmp(key,"saveDate")==0)    { fscanf(f," %255[^\n]",val); info.saveDate=val; }
-        else skipRestOfLine(f);
+    std::string raw;
+    char buf[1024];
+    size_t nr;
+    while ((nr = std::fread(buf, 1, sizeof(buf), f)) > 0) raw.append(buf, nr);
+    std::fclose(f);
+    raw = stripCR(raw);
+
+    std::istringstream iss(raw);
+    std::string line;
+    std::getline(iss, line); // header
+    while (std::getline(iss, line)) {
+        size_t sp = line.find(' ');
+        if (sp == std::string::npos) continue;
+        std::string key = line.substr(0, sp);
+        std::string val = line.substr(sp + 1);
+        try {
+            if      (key == "level")       info.playerLevel = std::stoi(val);
+            else if (key == "totalKills")  info.totalKills  = std::stoi(val);
+            else if (key == "zone")        info.currentZone = std::stoi(val);
+            else if (key == "playMinutes") info.playMinutes = std::stof(val);
+            else if (key == "saveDate")    info.saveDate    = val;
+        } catch (...) {}
     }
-    fclose(f);
     return info;
 }
 
@@ -552,7 +811,6 @@ void SaveManager::renderSaveSlots(int screenW, int screenH, int highlightSlot) {
     int panW=540, panH=300;
     int panX=(screenW-panW)/2, panY=(screenH-panH)/2;
 
-    // Painel chanfrado (cyberpunk)
     DrawRectangle(panX,panY,panW,panH,ColorAlpha(Color{7,13,28,255},0.97f));
     int cc=10;
     DrawLine(panX+cc,panY,     panX+panW-cc,panY,     neon);
@@ -563,7 +821,6 @@ void SaveManager::renderSaveSlots(int screenW, int screenH, int highlightSlot) {
     DrawLine(panX+panW-cc,panY,panX+panW,panY+cc,neon);
     DrawLine(panX,   panY+panH-cc,panX+cc,panY+panH, neon);
     DrawLine(panX+panW-cc,panY+panH,panX+panW,panY+panH-cc, neon);
-    // Topo pulsante
     DrawRectangle(panX,panY,panW,2,ColorAlpha(neon,0.6f+0.4f*std::sin((float)GetTime()*1.7f)));
 
     const char* t = "SELECIONAR SAVE";
@@ -616,10 +873,8 @@ void SaveManager::renderSaveSlots(int screenW, int screenH, int highlightSlot) {
              panX+12, panY+panH-24, 12, ColorAlpha({170,190,215,255},0.55f));
 }
 
-// ─── Legacy ──────────────────────────────────────────────────────────────────
+// ─── Legacy wrapper ──────────────────────────────────────────────────────────
 
 bool SaveManager::exists() {
-    FILE* f = fopen(saveFile,"r");
-    if (f) { fclose(f); return true; }
-    return false;
+    return hasSave(0);
 }

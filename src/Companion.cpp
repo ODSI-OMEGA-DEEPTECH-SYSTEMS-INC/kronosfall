@@ -241,18 +241,23 @@ void Companion::updateSteel(float dt, Vector2 playerPos, const std::vector<Enemy
     Enemy* target = findNearestEnemy(nearbyEnemies, 220.f);
     if (target) {
         taunting = true; // postura de guarda (Game pode usar p/ atrair aggro futuramente)
-        // Guardiao: posiciona-se ENTRE o player e o inimigo (body-block)
-        Vector2 mid = { (playerPos.x + target->position.x) * 0.5f,
-                        (playerPos.y + target->position.y) * 0.5f };
+        float distPlayerToEnemy = Vector2Distance(playerPos, target->position);
         Vector2 dir = Vector2Subtract(target->position, position);
         float dist = Vector2Length(dir); if (dist > 0.f) dir = Vector2Scale(dir, 1.f/dist);
         facing = (dir.x >= 0.f) ? 1 : -1;
-        Vector2 toMid = Vector2Subtract(mid, position);
-        float dMid = Vector2Length(toMid);
         if (dist > shootRange) {
-            // anda em direcao ao ponto de bloqueio entre player e inimigo
-            Vector2 m = (dMid > 20.f) ? Vector2Scale(toMid, 1.f/dMid) : dir;
-            position.x += m.x * speed * dt; position.y += m.y * speed * dt;
+            // Se o inimigo estiver dentro da coleira (<240px do player), avanca direto
+            // para engajar em vez de oscilar indefinidamente no ponto medio.
+            Vector2 moveDir = dir;
+            if (distPlayerToEnemy >= 240.f) {
+                Vector2 mid = { (playerPos.x + target->position.x) * 0.5f,
+                                (playerPos.y + target->position.y) * 0.5f };
+                Vector2 toMid = Vector2Subtract(mid, position);
+                float dMid = Vector2Length(toMid);
+                moveDir = (dMid > 20.f) ? Vector2Scale(toMid, 1.f/dMid) : Vector2{0.f, 0.f};
+            }
+            position.x += moveDir.x * speed * dt;
+            position.y += moveDir.y * speed * dt;
         } else {
             if (attackCooldown <= 0.f) { attackCooldown = attackRate; target->takeDamage(damage); }
             if (skillCooldown <= 0.f) { skillCooldown = skillRate; wantsAoE = true; wantsSkill = true; skillFlash = 0.3f; emote("PISADA!"); }
@@ -391,14 +396,14 @@ void Companion::renderSkillReady() const {
 void Companion::render() const {
     if (!active) return;
     if (isDead()) {
-        Color deadCol = {80,80,80,180};
         if (!g_voxelCapture) {
+            Color deadCol = {80,80,80,180};
             DrawEllipse((int)position.x, (int)position.y + 6, radius*1.8f, radius*0.6f, deadCol);
+            float pct = deadTimer / deadDuration; int bw = 36;
+            DrawRectangle((int)position.x - bw/2, (int)position.y - 28, bw, 5, {50,50,50,200});
+            DrawRectangle((int)position.x - bw/2, (int)position.y - 28, (int)(bw*pct), 5, {200,200,0,220});
+            DrawText("CAIDO", (int)position.x - 16, (int)position.y - 40, 10, {255,200,0,200});
         }
-        float pct = deadTimer / deadDuration; int bw = 36;
-        DrawRectangle((int)position.x - bw/2, (int)position.y - 28, bw, 5, {50,50,50,200});
-        DrawRectangle((int)position.x - bw/2, (int)position.y - 28, (int)(bw*pct), 5, {200,200,0,220});
-        DrawText("CAIDO", (int)position.x - 16, (int)position.y - 40, 10, {255,200,0,200});
         return;
     }
     renderSkillReady();
@@ -448,9 +453,11 @@ void Companion::renderSteel() const {
     DrawRectangle(px-16,py+4,7,6,dark); DrawRectangle(px+9,py+4,7,6,dark);
     DrawCircle(px,py-18,11,metal); DrawRectangle(px-7,py-14,14,6,dark);
     DrawCircle(px-4,py-20,4,eye); DrawCircle(px+4,py-20,4,eye);
-    if (taunting) DrawCircleLines(px, py, radius + 10.0f, ColorAlpha(Color{0,180,255,255}, 0.4f));
-    const char* tag = name.c_str(); int tw=MeasureText(tag,10);
-    DrawText(tag, px-tw/2, py-(int)radius-30, 10, {0,200,255,230});
+    if (!g_voxelCapture) {
+        if (taunting) DrawCircleLines(px, py, radius + 10.0f, ColorAlpha(Color{0,180,255,255}, 0.4f));
+        const char* tag = name.c_str(); int tw=MeasureText(tag,10);
+        DrawText(tag, px-tw/2, py-(int)radius-30, 10, {0,200,255,230});
+    }
 }
 
 void Companion::renderRex() const {
@@ -465,9 +472,11 @@ void Companion::renderRex() const {
     int hx = px + facing*10; DrawRectangle(hx-6,py-7,12,9,body);
     DrawCircle(hx+facing*3, py-4, 4, sensor); DrawCircle(hx+facing*3, py-4, 2, WHITE);
     DrawLine(px-facing*12,py,px-facing*18,py-6,leg);
-    if (isRushing) DrawCircleLines(px, py, radius + 4.0f, ColorAlpha(sensor, 0.6f));
-    int nw=MeasureText(name.c_str(),10);
-    DrawText(name.c_str(), px-nw/2, py-(int)radius-24, 10, {0,255,180,220});
+    if (!g_voxelCapture) {
+        if (isRushing) DrawCircleLines(px, py, radius + 4.0f, ColorAlpha(sensor, 0.6f));
+        int nw=MeasureText(name.c_str(),10);
+        DrawText(name.c_str(), px-nw/2, py-(int)radius-24, 10, {0,255,180,220});
+    }
 }
 
 void Companion::renderGuardian() const {
@@ -485,9 +494,11 @@ void Companion::renderGuardian() const {
     int sx = px + facing*14;
     DrawRectangle(sx-3, py-16, 6, 30, {90,110,140,255});
     DrawRectangleLines(sx-3, py-16, 6, 30, {150,180,220,255});
-    if (taunting) DrawCircleLines(px, py, radius + 12.0f, ColorAlpha(Color{0,180,255,255}, 0.45f));
-    int nw=MeasureText(name.c_str(),10);
-    DrawText(name.c_str(), px-nw/2, py-(int)radius-30, 10, {120,200,255,230});
+    if (!g_voxelCapture) {
+        if (taunting) DrawCircleLines(px, py, radius + 12.0f, ColorAlpha(Color{0,180,255,255}, 0.45f));
+        int nw=MeasureText(name.c_str(),10);
+        DrawText(name.c_str(), px-nw/2, py-(int)radius-30, 10, {120,200,255,230});
+    }
 }
 
 void Companion::renderSniper() const {
@@ -503,8 +514,10 @@ void Companion::renderSniper() const {
     int rfx = px + facing*9;
     DrawRectangle(rfx-2, py-6, facing*22, 3, {40,40,45,255});
     DrawRectangle(rfx + facing*16, py-7, 3, 4, {255,80,60,200}); // scope glint
-    int nw=MeasureText(name.c_str(),10);
-    DrawText(name.c_str(), px-nw/2, py-(int)radius-28, 10, {255,120,100,230});
+    if (!g_voxelCapture) {
+        int nw=MeasureText(name.c_str(),10);
+        DrawText(name.c_str(), px-nw/2, py-(int)radius-28, 10, {255,120,100,230});
+    }
 }
 
 void Companion::renderDrone(Color tint) const {
@@ -530,7 +543,9 @@ void Companion::renderDrone(Color tint) const {
     DrawCircle(px, cy+1, 4.0f, tint);                  // nucleo brilhante
     DrawCircle(px, cy+1, 2.0f, WHITE);
     // feixe (cura/coleta)
-    DrawCircleLines(px, cy, radius + 8.0f + std::sin(walkTimer*3.f)*3.0f, ColorAlpha(tint, 0.35f));
-    int nw=MeasureText(name.c_str(),10);
-    DrawText(name.c_str(), px-nw/2, py-(int)radius-26, 10, ColorAlpha(tint, 0.9f));
+    if (!g_voxelCapture) {
+        DrawCircleLines(px, cy, radius + 8.0f + std::sin(walkTimer*3.f)*3.0f, ColorAlpha(tint, 0.35f));
+        int nw=MeasureText(name.c_str(),10);
+        DrawText(name.c_str(), px-nw/2, py-(int)radius-26, 10, ColorAlpha(tint, 0.9f));
+    }
 }

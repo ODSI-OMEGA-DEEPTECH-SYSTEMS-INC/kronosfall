@@ -71,13 +71,21 @@ struct AnomalySystem {
     std::vector<AnomalyPortal> portals;
     StormSystem storm;
     bool  waveActive   = false;
+    bool  waveJustCompleted = false;
+    float waveCompleteBannerTimer = 0.0f;
     int   waveNumber   = 0;
     float waveTimer    = 0.0f;   // cooldown between waves
     float hudPulse     = 0.0f;
 
     void spawnWave(int zoneW, int zoneH, Vector2 playerPos,
-                   Vector2 diskCenter = {0, 0}, float diskRadius = 0.0f);
+                   Vector2 diskCenter = {0, 0}, float diskRadius = 0.0f,
+                   float excludeRadius = 0.0f);
     void update(float dt, Vector2 playerPos);
+    bool consumeWaveCompleted() {
+        if (!waveJustCompleted) return false;
+        waveJustCompleted = false;
+        return true;
+    }
     void renderWorld() const;                            // world-space portals (inside BeginMode2D)
     void renderStorm(int screenW, int screenH) const;   // screen-space storm overlay
     void renderHUD(int screenW, int screenH) const;      // screen-space portal counter

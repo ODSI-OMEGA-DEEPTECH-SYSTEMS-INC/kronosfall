@@ -7,9 +7,11 @@ void TutorialSystem::init() {
     completedCount   = 0;
     currentStep      = TutorialStep::Welcome;
     active           = true;
+    skipped          = false;
     fadingIn         = true;
     fadeAlpha        = 0.0f;
     stepTimer        = 0.0f;
+    completeBadgeTimer = 0.0f;
 
     auto add = [&](TutorialStep s, const char* title, const char* text,
                    const char* key, Color kc, float dt = 0.0f,
@@ -41,8 +43,8 @@ void TutorialSystem::init() {
 
     add(TutorialStep::Attack,
         "ATACAR",
-        "Clique com o BOTAO ESQUERDO do mouse para atirar.\nSegure para fogo continuo.",
-        "BOTAO ESQUERDO",
+        "Clique com o BOTAO DIREITO do mouse para atirar.\nSegure para fogo continuo.",
+        "BOTAO DIREITO",
         {255, 100, 60, 255}, 0.0f);
 
     add(TutorialStep::UseSkill,
@@ -126,7 +128,39 @@ void TutorialSystem::skipTutorial() {
     for (auto& h : hints) h.completed = true;
     currentStep        = TutorialStep::Completed;
     active             = false;
-    completeBadgeTimer = 4.0f;
+    skipped            = true;
+    completeBadgeTimer = 0.0f;
+}
+
+void TutorialSystem::restoreState(bool isActive, int step, bool wasSkipped) {
+    if (hints.empty()) init();
+    active  = isActive;
+    skipped = wasSkipped;
+    if (step < static_cast<int>(TutorialStep::None) ||
+        step > static_cast<int>(TutorialStep::Completed)) {
+        step = static_cast<int>(TutorialStep::Welcome);
+    }
+    currentStep = static_cast<TutorialStep>(step);
+    completedCount = 0;
+    int total = (int)hints.size() > 0 ? (int)hints.size() - 1 : 0;
+    if (currentStep == TutorialStep::Completed || skipped || !active) {
+        for (auto& h : hints) h.completed = true;
+        completedCount     = total;
+        completeBadgeTimer = 0.0f;
+        fadeAlpha          = 0.0f;
+        fadingIn           = false;
+    } else {
+        int curIdx = stepIndex(currentStep);
+        for (int i = 0; i < (int)hints.size(); ++i) {
+            hints[i].completed = (curIdx >= 0 && i < curIdx);
+            if (hints[i].completed) completedCount++;
+        }
+        completedCount     = std::min(completedCount, total);
+        completeBadgeTimer = 0.0f;
+        stepTimer          = 0.0f;
+        fadingIn           = true;
+        fadeAlpha          = 1.0f;
+    }
 }
 
 bool TutorialSystem::isBlockingInput() const {
@@ -173,7 +207,7 @@ void TutorialSystem::update(float dt) {
         fadeAlpha = std::max(fadeAlpha - dt * 4.0f, 0.0f);
     }
 
-    // Skip tutorial com ESC
+    // Skip tutorial com F1
     if (active && IsKeyPressed(KEY_F1)) {
         skipTutorial();
     }
@@ -181,7 +215,7 @@ void TutorialSystem::update(float dt) {
 
 // ─── Render ──────────────────────────────────────────────────────────────────
 void TutorialSystem::render(int screenW, int screenH) const {
-    if (completeBadgeTimer > 0 && currentStep == TutorialStep::Completed) {
+    if (completeBadgeTimer > 0 && currentStep == TutorialStep::Completed && !skipped) {
         renderCompletionBadge(screenW, screenH);
         return;
     }
@@ -236,9 +270,10 @@ void TutorialSystem::renderCurrentHint(int screenW, int screenH) const {
         return;
     }
 
-    // Painel normal: canto inferior esquerdo
-    int pw = 340, ph = 120;
-    int px = 10, py = screenH - ph - 10;
+    // Painel normal: topo central abaixo do banner (nao sobrepoe HUD inferior/lateral)
+    int pw = 380, ph = 114;
+    int px = (screenW - pw) / 2;
+    int py = 96;
 
     DrawRectangleRounded({(float)px,(float)py,(float)pw,(float)ph},
                           0.08f, 6, ColorAlpha(Color{5,10,25,255}, alpha * 0.92f));

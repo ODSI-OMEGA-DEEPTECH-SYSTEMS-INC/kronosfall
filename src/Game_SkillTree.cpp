@@ -28,15 +28,38 @@ void Game::updateSkillTreePanel() {
         return;
     }
     const int n = SkillTree::PERK_COUNT;
-    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) perkCursor = (perkCursor + 1) % n;
-    if (IsKeyPressed(KEY_UP)   || IsKeyPressed(KEY_W)) perkCursor = (perkCursor - 1 + n) % n;
+    int col = perkCursor / 4;
+    int row = perkCursor % 4;
+    if (IsKeyPressed(KEY_DOWN)  || IsKeyPressed(KEY_S)) row = (row + 1) % 4;
+    if (IsKeyPressed(KEY_UP)    || IsKeyPressed(KEY_W)) row = (row + 3) % 4;
+    if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) col = (col + 1) % 3;
+    if (IsKeyPressed(KEY_LEFT)  || IsKeyPressed(KEY_A)) col = (col + 2) % 3;
+    perkCursor = (col * 4 + row) % n;
+
+    // Mouse hover/click on the 3x4 perk grid (matching drawSkillTreePanel layout)
+    Vector2 vm = virtualizeMousePos(GetMousePosition());
+    bool clicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    const int pw = 1060, ph = 520;
+    const int px = screenWidth / 2 - pw / 2, py = screenHeight / 2 - ph / 2;
+    const int colW = 320, gap = 28, x0 = px + 28, yTop = py + 58, rowH = 96;
+    for (int b = 0; b < 3; ++b) {
+        int cx = x0 + b * (colW + gap);
+        for (int r = 0; r < 4; ++r) {
+            int ry = yTop + r * (rowH + 8);
+            if (vm.x >= cx && vm.x <= cx + colW && vm.y >= ry && vm.y <= ry + rowH) {
+                perkCursor = b * 4 + r;
+                if (clicked) buyPerk(perkCursor);
+            }
+        }
+    }
+
     if (IsKeyPressed(KEY_ENTER)) buyPerk(perkCursor);
 }
 
 void Game::drawSkillTreePanel() const {
     if (!showSkillTree) return;
 
-    const int sw = 1280, sh = 720;
+    const int sw = screenWidth, sh = screenHeight;
     const int pw = 1060, ph = 520;
     const int px = sw / 2 - pw / 2, py = sh / 2 - ph / 2;
     DrawPanel(px, py, pw, ph, Color{0, 235, 255, 255});

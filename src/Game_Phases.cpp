@@ -72,7 +72,7 @@ void Game::loadPhaseDefs() {
         }
     }
     if (phaseDefs.empty()) {
-        TraceLog(LOG_WARNING, "FASES: content/phases.txt ausente/vazio - usando tabela embutida");
+        TraceLog(LOG_WARNING, "PHASES: content/phases.txt missing/empty - using built-in table");
         for (const auto& nz : NAMES) {
             PhaseDef d; d.zone = nz.z; d.title = getZoneInfo(nz.z).name;
             d.goal = 20 + (int)phaseDefs.size() * 8;
@@ -81,7 +81,7 @@ void Game::loadPhaseDefs() {
             phaseDefs.push_back(d);
         }
     }
-    TraceLog(LOG_INFO, "FASES: %d carregadas", (int)phaseDefs.size());
+    TraceLog(LOG_INFO, "PHASES: %d loaded", (int)phaseDefs.size());
 }
 
 const Game::PhaseDef& Game::phaseDef(int phase) const {
@@ -182,6 +182,43 @@ void Game::updatePhasePortal(float dt) {
         advanceOpenWorldPhase();
 }
 
+void Game::activateZoneEnvironment(ZoneID dest) {
+    bool isDark = lightSystem.isDarkZone((int)dest);
+    darkZoneActive = isDark;
+    lightSystem.setEnabled(isDark);
+    if (isDark) {
+        anomalySystem.storm.startAtmospheric();
+    } else if (!anomalySystem.waveActive) {
+        anomalySystem.storm.stop();
+    }
+
+    if (dest == ZoneID::InfernoZone) {
+        unsigned int iseed = worldSeed ? (worldSeed ^ (unsigned int)(owPhase * 7919))
+                                       : (0x51a7u + (unsigned int)owPhase * 97u);
+        infernoZone.generateOpenWorld(safeZoneCenter, owPhaseRadius,
+                                      safeZoneRadius + 160.0f, iseed);
+    } else {
+        infernoZone.reset();
+    }
+
+    bool hasDarkScenery = ((int)dest >= (int)ZoneID::Cemetery &&
+                           dest != ZoneID::InfernoZone);
+    if (hasDarkScenery) {
+        unsigned int dseed = 0x343fdu * (unsigned int)((int)dest + 1)
+                           + (unsigned int)owPhase * 0x9e3779b9u;
+        darkWorld.load((int)dest, dseed);
+        darkWorld.applyWorldOffset({
+            safeZoneCenter.x - (float)(Tilemap::OW_ZONE_W * Tilemap::tileSize) / 2.0f,
+            safeZoneCenter.y - (float)(Tilemap::OW_ZONE_H * Tilemap::tileSize) / 2.0f });
+    } else {
+        darkWorld.active = false;
+    }
+
+    if (dest == ZoneID::KronosNexus && !finalBossSpawned && !gameWon) {
+        spawnFinalBoss();
+    }
+}
+
 void Game::advanceOpenWorldPhase() {
     owPhase++;
     // O cabecalho "CAP.N" acompanhava so o sistema ANTIGO de zonas
@@ -211,6 +248,7 @@ void Game::advanceOpenWorldPhase() {
     // limita o mundo pela barreira (owPhaseRadius) — depois da construcao, a fase
     // nova nasceu varias vezes com o raio da fase anterior.
     owPortalOpen   = false;
+    owPhaseKills   = 0;
     owKillsAtStart = enemiesKilled;
     owPhaseGoal    = pd.goal;       // tudo vem de content/phases.txt
     owPhaseRadius  = pd.radius;
@@ -218,10 +256,6 @@ void Game::advanceOpenWorldPhase() {
     owBossDown     = false;
 
     tilemap.generateOpenWorld();
-    // generateOpenWorld() reseta currentZone p/ LARuins (init da campanha). Sem
-    // regravar o bioma da fase AQUI, o piso, as ruas e o biomeAtWorld ficavam
-    // presos em LA em TODA fase 2+ — e o cenario por regiao seguia um bioma
-    // diferente do chao embaixo dele.
     tilemap.currentZone = dest;
     setupWorldRegions();
     buildOpenWorldScenery();
@@ -230,6 +264,7 @@ void Game::advanceOpenWorldPhase() {
     spawnInterval = getZoneInfo(dest).spawnInterval / getDifficulty().spawnRateMult;
 
     player.position = safeZoneCenter;
+    activateZoneEnvironment(dest);
 
     // RECOMPENSA de fase: fechar um mundo tem que valer alguma coisa, senao o
     // portal e so um corredor. Cura cheia + creditos + uma peca de equipamento.
@@ -258,9 +293,9 @@ void Game::advanceOpenWorldPhase() {
 // mundo era um corte seco e nao lia como progresso.
 void Game::drawPhaseFade() const {
     if (owFadeTimer <= 0.0f) return;
-    float t = owFadeTimer / 2.6f;                       // 1 -> 0
+    float t = std::max(0.0f, std::min(1.0f, owFadeTimer / 3.0f)); // 1 -> 0
     float a = (t > 0.5f) ? (t - 0.5f) * 2.0f : t * 2.0f; // sobe e desce
-    a = 0.30f + a * 0.70f;
+    a = std::max(0.0f, std::min(1.0f, 0.30f + a * 0.70f));
     DrawRectangle(0, 0, screenWidth, screenHeight, ColorAlpha(BLACK, a));
     // Painel condensado p/ o texto nao ser engolido pelas fases escuras
     const char* obj = owBossPhase

@@ -50,6 +50,9 @@ struct ShopSystem {
     bool handleMouse(Vector2 vmouse, bool clicked, int screenW, int screenH,
                      int& playerCredits, Equipment& outEquip, Item& outItem,
                      bool& gotEquip, bool& gotCosmetic, Color& cosmeticOut, bool& outClosed);
+    bool ownsCosmetic(Color c) const;
+    std::vector<std::string> getOwnedCosmeticIds() const;
+    void restoreOwnedCosmetics(const std::vector<std::string>& ids);
     void close();
     void update(float dt);
 };

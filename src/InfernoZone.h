@@ -32,9 +32,12 @@ public:
     bool active = false;
 
     void generate(int mapW, int mapH, unsigned int seed);
-    void update(float dt, Vector2 playerPos, float& playerHP, float playerMaxHP, bool playerShielded);
+    void generateOpenWorld(Vector2 center, float arenaRadius, float safeRadius, unsigned int seed);
+    // Returns total damage to apply to player this frame (routed through Player::takeDamage).
+    float update(float dt, Vector2 playerPos, bool playerShielded);
     void renderGround(Vector2 camTarget);      // lava pools — draw BEFORE entities
     void renderEffects(Vector2 camTarget);     // geysers + eruptions — draw AFTER entities
+    void render3D() const;                     // 3D lava pools & erupting geysers
     void renderAtmosphere(int screenW, int screenH); // screen-space red haze + ash
     void reset();
 

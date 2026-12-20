@@ -33,6 +33,7 @@ struct TutorialHint {
 class TutorialSystem {
 public:
     bool                      active         = true;
+    bool                      skipped        = false;
     TutorialStep              currentStep    = TutorialStep::Welcome;
     std::vector<TutorialHint> hints;
     float                     stepTimer      = 0.0f;
@@ -58,6 +59,11 @@ public:
     void completeStep(TutorialStep step);
     void skipTutorial();
     bool isBlockingInput() const;
+
+    // Persistence helpers (SaveManager V8)
+    int  getStepInt() const { return static_cast<int>(currentStep); }
+    bool isSkipped() const { return skipped; }
+    void restoreState(bool isActive, int step, bool wasSkipped);
 
 private:
     void renderCurrentHint(int screenW, int screenH) const;

@@ -128,6 +128,20 @@ void Game::updateBotControl(float dt) {
             botController.dangerZones.push_back(z);
         }
 
+        // Pass real open anomaly portal count & nearest active portal to BotController
+        int openAnomCount = anomalySystem.countOpen();
+        botController.hasAnomalyPortal = false;
+        float bestAnomDist = 1e9f;
+        for (const auto& ap : anomalySystem.portals) {
+            if (!ap.isActive()) continue;
+            float ad = Vector2Distance(player.position, ap.position);
+            if (ad < bestAnomDist) {
+                bestAnomDist = ad;
+                botController.anomalyPortalPos = ap.position;
+                botController.hasAnomalyPortal = true;
+            }
+        }
+
         // Portais de saida da zona — para o bot avancar de fase (AdvancePhase).
         std::vector<Vector2> portalPos;
         portalPos.reserve(tilemap.portals.size());
@@ -139,7 +153,7 @@ void Game::updateBotControl(float dt) {
             player.health, player.maxHealth,
             player.level, player.credits,
             (headless ? headlessFps : (float)GetFPS()),
-            enemyPos, itemPos, skillsReady, portalPos, 0);
+            enemyPos, itemPos, skillsReady, portalPos, openAnomCount);
 
         // Pedido de avanco de fase do bot — consumido por updatePhasePortal
         // (que tambem aceita a tecla E do jogador humano).
@@ -319,7 +333,7 @@ void Game::updateBotControl(float dt) {
                     float rad = 110.0f + attempt * 30.0f;
                     Vector2 spot = { player.position.x + std::cos(ang) * rad,
                                      player.position.y + std::sin(ang) * rad };
-                    if (tilemap.isWallAtPosition(spot)) continue;
+                    if (isBlocked(spot)) continue;
                     int cc = 0, mc = 0, ac = 0;
                     if (buildingSystem.tryPlace(spot, player.credits, materialMetal,
                                                 materialCarapace, cc, mc, ac)) {

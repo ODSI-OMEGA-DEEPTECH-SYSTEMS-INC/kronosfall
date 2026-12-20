@@ -65,6 +65,7 @@ public:
         clearTimer       = 0.0f;
         exploreStep      = 0;
         totalDistance    = 0.0f;
+        hasLastPos       = false;
     }
 
     void addLog(const std::string& msg);
@@ -103,6 +104,11 @@ public:
     // portal abria: recebia so tilemap.portals (sistema antigo, vazio no OW).
     Vector2 owPortalPos  = {0, 0};
     bool    owPortalOpen = false;
+
+    // Portal de anomalia aberto mais proximo — preenchido pelo Game (Game_Bot.cpp)
+    // para que o estado ClosePortal navegue ate o portal real.
+    Vector2 anomalyPortalPos = {0, 0};
+    bool    hasAnomalyPortal = false;
 
     // Zonas de perigo ativas (telegraphs estilo Hades) — preenchidas pelo Game
     // a cada frame, espelhando os shapes do render. shape: 0=circulo (range=raio),
@@ -185,6 +191,7 @@ private:
 
     // Anti-wall / stuck detection (improved 8-direction)
     Vector2   lastPos            = {0, 0};
+    bool      hasLastPos         = false;
     float     stuckTimer         = 0.0f;   // resets when moving
     float     longStuckTimer     = 0.0f;   // accumulates total stuck time
     float     stuckAngleOffset   = 0.0f;   // rotated escape angle when stuck

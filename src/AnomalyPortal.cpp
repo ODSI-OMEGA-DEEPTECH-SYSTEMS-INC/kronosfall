@@ -369,9 +369,12 @@ void StormSystem::render(int screenW, int screenH) const {
 // ─── AnomalySystem ───────────────────────────────────────────────────────────
 
 void AnomalySystem::spawnWave(int zoneW, int zoneH, Vector2 playerPos,
-                              Vector2 diskCenter, float diskRadius) {
+                              Vector2 diskCenter, float diskRadius,
+                              float excludeRadius) {
     portals.clear();
     waveActive = true;
+    waveJustCompleted = false;
+    waveCompleteBannerTimer = 0.0f;
     waveNumber++;
     hudPulse = 0.0f;
 
@@ -383,12 +386,13 @@ void AnomalySystem::spawnWave(int zoneW, int zoneH, Vector2 playerPos,
     int numCandidates = 10;
 
     if (diskRadius > 0.0f) {
-        // Open world: candidates inside the phase disk around diskCenter.
+        // Open world: candidates inside the phase disk around diskCenter, outside safe zone.
+        float minR = std::max(margin, excludeRadius + 140.0f);
+        float maxR = std::max(minR + 50.0f, diskRadius - margin);
         for (int i = 0; i < numCandidates; ++i) {
             float angle = (float)i / (float)numCandidates * PI * 2.0f +
                           (float)GetRandomValue(-300, 300) / 1000.0f;
-            float rad = margin + (float)GetRandomValue(0, 1000) / 1000.0f *
-                                std::max(0.0f, diskRadius - margin * 2.0f);
+            float rad = minR + (float)GetRandomValue(0, 1000) / 1000.0f * (maxR - minR);
             candidates[i] = { diskCenter.x + std::cos(angle) * rad,
                               diskCenter.y + std::sin(angle) * rad };
         }
@@ -427,10 +431,15 @@ void AnomalySystem::spawnWave(int zoneW, int zoneH, Vector2 playerPos,
     for (int i = 0; i < numCandidates && placed < (int)specs.size(); i++) {
         Vector2 cpos = candidates[order[i]];
         if (Vector2Distance(cpos, playerPos) < 400.0f) continue;
+        if (excludeRadius > 0.0f && Vector2Distance(cpos, diskCenter) < excludeRadius + 100.0f) continue;
         AnomalyPortal p;
         p.setup(cpos, specs[placed].tier);
         portals.push_back(p);
         placed++;
+    }
+    if (placed == 0) {
+        waveActive = false;
+        return;
     }
 
     storm.start();
@@ -439,6 +448,7 @@ void AnomalySystem::spawnWave(int zoneW, int zoneH, Vector2 playerPos,
 void AnomalySystem::update(float dt, Vector2 playerPos) {
     // A tempestade SEMPRE anima quando ativa (inclusive chuva atmosferica sem onda)
     if (storm.active) storm.update(dt);
+    if (waveCompleteBannerTimer > 0.0f) waveCompleteBannerTimer -= dt;
 
     if (!waveActive) {
         waveTimer += dt;
@@ -456,6 +466,8 @@ void AnomalySystem::update(float dt, Vector2 playerPos) {
 
     if (!anyActive) {
         waveActive = false;
+        waveJustCompleted = true;
+        waveCompleteBannerTimer = 4.0f;
         // So para a tempestade se NAO for atmosferica (zona sombria mantem a chuva)
         if (!storm.atmospheric) storm.stop();
     }
@@ -470,6 +482,13 @@ void AnomalySystem::renderStorm(int screenW, int screenH) const {
 }
 
 void AnomalySystem::renderHUD(int screenW, int screenH) const {
+    if (waveCompleteBannerTimer > 0.0f) {
+        const char* msg = "ALL ANOMALIES CLOSED! +2500 XP";
+        int mw = MeasureText(msg, 15);
+        DrawRectangle(screenW / 2 - mw / 2 - 12, screenH / 2 - 28, mw + 24, 32,
+                      ColorAlpha(BLACK, 0.85f));
+        DrawText(msg, screenW / 2 - mw / 2, screenH / 2 - 22, 15, {0, 255, 100, 255});
+    }
     if (!waveActive) return;
     int open = countOpen();
     int total = (int)portals.size();
@@ -501,14 +520,7 @@ void AnomalySystem::renderHUD(int screenW, int screenH) const {
         DrawCircleLines(ix, iy, 7.0f, ColorAlpha(WHITE, 0.6f));
     }
 
-    // All closed reward message
-    if (open == 0) {
-        const char* msg = "TODAS ANOMALIAS FECHADAS! +2500 XP";
-        int mw = MeasureText(msg, 15);
-        DrawRectangle(screenW / 2 - mw / 2 - 12, screenH / 2 - 28, mw + 24, 32,
-                      ColorAlpha(BLACK, 0.85f));
-        DrawText(msg, screenW / 2 - mw / 2, screenH / 2 - 22, 15, {0, 255, 100, 255});
-    }
+    // All closed reward message handled via waveCompleteBannerTimer above.
 }
 
 bool AnomalySystem::checkProjectileHit(Vector2 projPos, float projRadius, float damage) {

@@ -36,6 +36,7 @@
 #include <raylib.h>
 #include <unordered_map>
 #include <set>
+#include <thread>
 
 // Equipment piece lying on the ground — requires E to pick up
 struct GroundEquipment {
@@ -95,8 +96,11 @@ public:
     void runAutoTest(bool autoTest);
     void runHeadless();
     bool  headless = false;          // roda SEM janela/GPU (CI)
+    bool  debugMode = false;         // --debug: enables F9/P debug hotkeys
     int   startPhaseOverride = -1;   // >=0: jump to this phase at start (audit)
     float headlessFps = 0.0f;   // FPS medido do proprio loop headless (GetFPS()=0 sem janela)
+
+    static Vector2 worldCenter();    // center of the 3x3 open-world tilemap grid (12288, 12288)
 
 private:
     // Update
@@ -108,8 +112,15 @@ private:
     void updateBotControl(float dt);
     void spawnEnemy();
     void spawnBoss();
-    void checkCollisions();
+    void checkCollisions(float dt);
     void drainLevelUps();   // converte player.unclaimedLevels em pontos/evolucoes pendentes
+    void resetWorldState(bool resetPlayer);
+    void activateZoneEnvironment(ZoneID dest);
+    void applyEnemyScaling(class Enemy& en);
+    void collectDynamicLights();
+    void updateModalInput(float dt);
+    SaveGameMeta buildSaveMeta() const;
+    void applySaveMeta(const SaveGameMeta& meta);
     // Numeros flutuantes — COMPARTILHADO pelos 2 caminhos de render. No 3D projeta
     // a posicao do mundo pra tela (em coords de mundo ficavam invisiveis no 3D).
     void drawFloatingNumbers(bool project3D) const;
@@ -139,6 +150,7 @@ private:
     void drawUI() const;
     void drawHudAndOverlays();   // HUD de recursos/ameaça + pause/levelup/loja/etc. (2D E 3D)
     void drawMinimap() const;
+    void drawCombatOverlays() const;
     void drawMainMenu() const;
     void drawPauseMenu() const;
     void drawZoneInfo() const;
@@ -199,7 +211,8 @@ private:
         std::string text;
         float       timer = 0.0f;
     };
-    std::unordered_map<uint32_t, ChatBubble> activeChats;
+    std::unordered_map<std::string, ChatBubble> activeChats;
+    std::string myNetId;
     bool        chatActive = false;
     std::string chatInput;
     std::vector<const Enemy*> netKilledEnemies;
@@ -346,10 +359,13 @@ private:
     int     botBuildCycle      = 0;
     mutable double lastShot      = 0.0;   // TEMP-SHOT: ultimo screenshot do autotest
     mutable int    shotN         = 0;
+    mutable std::vector<std::thread> m_shotThreads; // joined cleanly in ~Game()
+    size_t         m_sceneryBuildIdx = 0;
 
     bool    showInventory     = false;
     bool    showEquipment     = false;
     bool    showQuestLog      = false;
+    int     questLogScroll    = 0;
     bool    showSkillTree     = false;
     int     perkCursor        = 0;
     bool    paused            = false;

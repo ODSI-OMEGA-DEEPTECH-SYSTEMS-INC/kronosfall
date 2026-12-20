@@ -210,7 +210,7 @@ void BuildingSystem::updateBuilding(Building& b, float dt, Vector2 playerPos,
             b.productionTimer += dt;
             if (b.productionTimer >= b.productionRate) {
                 b.productionTimer = 0.f;
-                if ((int)soldiers.size() + b.spawnQueue < 12) b.spawnQueue++;
+                if ((int)soldiers.size() + totalQueuedSoldiers() < 12) b.spawnQueue++;
             }
             break;
 
@@ -218,7 +218,7 @@ void BuildingSystem::updateBuilding(Building& b, float dt, Vector2 playerPos,
             b.productionTimer += dt;
             if (b.productionTimer >= b.productionRate) {
                 b.productionTimer = 0.f;
-                if ((int)tanks.size() + b.spawnQueue < 8) b.spawnQueue++;
+                if ((int)tanks.size() + totalQueuedTanks() < 8) b.spawnQueue++;
             }
             break;
 
@@ -229,11 +229,15 @@ void BuildingSystem::updateBuilding(Building& b, float dt, Vector2 playerPos,
             if (b.shootCooldown <= 0.f) {
                 const Enemy* target = nearestEnemy(b.position, b.shootRange, enemies);
                 if (target) {
-                    Vector2 dir = Vector2Normalize(Vector2Subtract(target->position, b.position));
-                    b.shootDir = dir;
-                    b.wantsToShoot = true;
-                    b.shootCooldown = 1.0f / b.shootRate;
-                    pendingShots.push_back({b.position, dir, b.shootDamage, {255,50,50,255}, 380.f});
+                    Vector2 diff = Vector2Subtract(target->position, b.position);
+                    float dlen = Vector2Length(diff);
+                    if (dlen > 0.001f) {
+                        Vector2 dir = {diff.x / dlen, diff.y / dlen};
+                        b.shootDir = dir;
+                        b.wantsToShoot = true;
+                        b.shootCooldown = 1.0f / b.shootRate;
+                        pendingShots.push_back({b.position, dir, b.shootDamage, {255,50,50,255}, 380.f, b.shootRange + 60.f});
+                    }
                 }
             }
             break;
@@ -250,8 +254,10 @@ void BuildingSystem::updateBuilding(Building& b, float dt, Vector2 playerPos,
         case BuildingType::Ark:
         case BuildingType::MedBay:
             b.healTimer += dt;
-            // Actual healing done in healPlayerIfNear()
-            if (b.healTimer >= b.healRate) b.healTimer = 0.f;
+            if (b.healTimer >= b.healRate) {
+                b.healTimer -= b.healRate;
+                b.healReady = true;
+            }
             break;
 
         default: break;
@@ -272,12 +278,26 @@ void BuildingSystem::updateBuilding(Building& b, float dt, Vector2 playerPos,
     }
 }
 
+int BuildingSystem::totalQueuedSoldiers() const {
+    int total = 0;
+    for (const auto& b : buildings)
+        if (b.active && b.type == BuildingType::Barracks) total += b.spawnQueue;
+    return total;
+}
+
+int BuildingSystem::totalQueuedTanks() const {
+    int total = 0;
+    for (const auto& b : buildings)
+        if (b.active && b.type == BuildingType::TankFactory) total += b.spawnQueue;
+    return total;
+}
+
 void BuildingSystem::healPlayerIfNear(Vector2 playerPos, float& playerHealth, float playerMaxHealth) {
     for (auto& b : buildings) {
-        if (!b.active || !b.built) continue;
+        if (!b.active || !b.built || !b.healReady) continue;
         if (b.type != BuildingType::Ark && b.type != BuildingType::MedBay) continue;
         if (Vector2Distance(playerPos, b.position) > b.healRadius) continue;
-        if (b.healTimer < b.healRate - 0.05f) continue; // just triggered
+        b.healReady = false;
         playerHealth = std::min(playerMaxHealth, playerHealth + b.healAmount);
     }
 }
@@ -340,13 +360,13 @@ int BuildingSystem::clickProduce(Vector2 worldPos, int& playerCredits) {
         if (Vector2Distance(worldPos, b.position) > 60.0f) continue;
 
         if (isFactory) {
-            if ((int)tanks.size() + b.spawnQueue >= 8) return 3;   // limite
+            if ((int)tanks.size() + totalQueuedTanks() >= 8) return 3;   // limite global
             int cost = 40;
             if (playerCredits < cost) return 2;          // sem creditos
             playerCredits -= cost;
             b.spawnQueue++;                              // entra na fila de producao
         } else {
-            if ((int)soldiers.size() + b.spawnQueue >= 12) return 3;
+            if ((int)soldiers.size() + totalQueuedSoldiers() >= 12) return 3;
             int cost = 20;
             if (playerCredits < cost) return 2;
             playerCredits -= cost;
@@ -518,13 +538,16 @@ void BuildingSystem::renderUnitPrompts() const {
 
         // Barra de producao: unidade em construcao (cyan) ou ciclo automatico (amarelo)
         if (b.spawnQueue > 0) {
-            float pct = fminf(1.0f, (float)b.spawnTimer / b.spawnTime);
+            float m = 1.0f + (b.level - 1) * 0.5f;
+            float effTime = (b.spawnTime / m) > 0.001f ? (b.spawnTime / m) : 1.0f;
+            float pct = fminf(1.0f, (float)b.spawnTimer / effTime);
             DrawRectangle((int)(bx - 26), (int)(by + 16), 52, 4, ColorAlpha(BLACK, 0.6f));
             DrawRectangle((int)(bx - 26), (int)(by + 16), (int)(52 * pct), 4, Color{80,220,255,255});
             DrawText(TextFormat("Construindo... %d na fila", b.spawnQueue),
                      (int)(bx - 34), (int)(by + 22), 9, Color{140,220,255,255});
         } else {
-            float pct = b.productionTimer / b.productionRate;
+            float effRate = b.productionRate > 0.001f ? b.productionRate : 1.0f;
+            float pct = fminf(1.0f, b.productionTimer / effRate);
             DrawRectangle((int)(bx - 24), (int)(by + 16), 48, 4, ColorAlpha(BLACK, 0.6f));
             DrawRectangle((int)(bx - 24), (int)(by + 16), (int)(48 * pct), 4, Color{255,200,0,255});
         }
@@ -1164,23 +1187,25 @@ void BuildingSystem::save(std::vector<std::string>& out) const {
     for (const auto& t : tanks) {
         char buf[256];
         snprintf(buf, sizeof(buf),
-                 "tnk %f %f %f %d %f %f",
+                 "tnk %f %f %f %d %f %f %f %f",
                  t.position.x, t.position.y,
                  t.health,
                  t.active ? 1 : 0,
                  t.shootCooldown,
-                 t.orbitAngle);
+                 t.orbitAngle,
+                 t.factoryPos.x, t.factoryPos.y);
         out.push_back(buf);
     }
     out.push_back("soldierCount " + std::to_string(soldiers.size()));
     for (const auto& s : soldiers) {
         char buf[256];
         snprintf(buf, sizeof(buf),
-                 "sol %f %f %f %d %f",
+                 "sol %f %f %f %d %f %f %f",
                  s.position.x, s.position.y,
                  s.health,
                  s.active ? 1 : 0,
-                 s.shootCooldown);
+                 s.shootCooldown,
+                 s.barracksPos.x, s.barracksPos.y);
         out.push_back(buf);
     }
 }
@@ -1221,6 +1246,8 @@ bool BuildingSystem::load(const std::vector<std::string>& in) {
         Building bd(Vector2{x,y}, t);
         bd.health = health;
         bd.maxHealth = maxHealth;
+        if (level < 1) level = 1;
+        if (level > Building::MAX_LEVEL) level = Building::MAX_LEVEL;
         bd.level = level;
         bd.built = builtInt != 0;
         bd.buildTimer = buildTimer;
@@ -1242,16 +1269,18 @@ bool BuildingSystem::load(const std::vector<std::string>& in) {
         for (int t = 0; t < tankCount && i < in.size(); ++t, ++i) {
             const std::string& line = in[i];
             if (line.rfind("tnk ", 0) != 0) { --t; continue; }
-            float x=0,y=0,health=0,shootCooldown=0,orbitAngle=0;
+            float x=0,y=0,health=0,shootCooldown=0,orbitAngle=0,fx=0,fy=0;
             int active=0;
-            if (sscanf(line.c_str(), "tnk %f %f %f %d %f %f",
-                       &x, &y, &health, &active, &shootCooldown, &orbitAngle) < 4) continue;
+            int parsed = sscanf(line.c_str(), "tnk %f %f %f %d %f %f %f %f",
+                                &x, &y, &health, &active, &shootCooldown, &orbitAngle, &fx, &fy);
+            if (parsed < 4) continue;
             FriendlyTank ft;
             ft.position = {x,y};
             ft.health = health;
             ft.active = active != 0;
             ft.shootCooldown = shootCooldown;
             ft.orbitAngle = orbitAngle;
+            ft.factoryPos = (parsed >= 8) ? Vector2{fx, fy} : Vector2{x, y};
             tanks.push_back(ft);
         }
     }
@@ -1263,15 +1292,17 @@ bool BuildingSystem::load(const std::vector<std::string>& in) {
         for (int s = 0; s < soldierCount && i < in.size(); ++s, ++i) {
             const std::string& line = in[i];
             if (line.rfind("sol ", 0) != 0) { --s; continue; }
-            float x=0,y=0,health=0,shootCooldown=0;
+            float x=0,y=0,health=0,shootCooldown=0,bx=0,by=0;
             int active=0;
-            if (sscanf(line.c_str(), "sol %f %f %f %d %f",
-                       &x, &y, &health, &active, &shootCooldown) < 4) continue;
+            int parsed = sscanf(line.c_str(), "sol %f %f %f %d %f %f %f",
+                                &x, &y, &health, &active, &shootCooldown, &bx, &by);
+            if (parsed < 4) continue;
             FriendlySoldier fs;
             fs.position = {x,y};
             fs.health = health;
             fs.active = active != 0;
             fs.shootCooldown = shootCooldown;
+            fs.barracksPos = (parsed >= 7) ? Vector2{bx, by} : Vector2{x, y};
             soldiers.push_back(fs);
         }
     }

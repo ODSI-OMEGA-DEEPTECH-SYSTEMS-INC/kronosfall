@@ -40,13 +40,6 @@ void Game::update(float dt) {
     // Dark world scenery update
     darkWorld.update(dt);
 
-    // Inferno zone — lava + geyser damage
-    if (infernoZone.active) {
-        infernoZone.update(dt, player.position,
-                           player.health, player.maxHealth,
-                           player.isShielded());
-    }
-
     // Hack Tree — painel aberto pela tecla X pausa a simulacao
     if (showSkillTree) {
         updateSkillTreePanel();
@@ -55,46 +48,65 @@ void Game::update(float dt) {
     }
 
     // Tela de level up / evolucao — SO pausa quando o jogador escolheu abrir.
-    // Ela e aberta deliberadamente (tecla L / K) e fecha sozinha quando os
-    // pontos acabam, ou com ESC (pontos ficam guardados). O level up em si
-    // NUNCA forca essa tela — apenas acumula pontos.
     if (showLevelUpScreen || showEvolutionScreen) {
         levelUpAnimTimer += dt;
         if (playerSpeechTimer > 0.0f) playerSpeechTimer -= dt;
         audio.updateMusic();
-        // ESC fecha sem gastar
         if (input.isPressedOnce(Action::NavCancel)) {
             showLevelUpScreen = false; showEvolutionScreen = false;
             return;
         }
+        Vector2 vm = virtualizeMousePos(GetMousePosition());
+        bool clicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
         if (showEvolutionScreen) {
             if (input.isPressedOnce(Action::NavLeft))  evolutionChoice = (evolutionChoice - 1 + 3) % 3;
             if (input.isPressedOnce(Action::NavRight)) evolutionChoice = (evolutionChoice + 1) % 3;
+            if (IsKeyPressed(KEY_A)) evolutionChoice = 0;
+            if (IsKeyPressed(KEY_S)) evolutionChoice = 1;
+            if (IsKeyPressed(KEY_D)) evolutionChoice = 2;
             int chosen = -1;
             if (input.isPressedOnce(Action::NavSelect)) chosen = evolutionChoice;
-            // Also allow 1/2/3 keys
             if (input.isPressedOnce(Action::Skill1)) chosen = 0;
             if (input.isPressedOnce(Action::Skill2)) chosen = 1;
             if (input.isPressedOnce(Action::Skill3)) chosen = 2;
+            // Mouse hover/click on 3 evolution cards (matching drawEvolutionScreen layout)
+            for (int i = 0; i < 3; ++i) {
+                int cw = 300, cg = 28;
+                int sx = (screenWidth - (3 * cw + 2 * cg)) / 2 + i * (cw + cg);
+                int sy = 165, ch = 310;
+                if (vm.x >= sx && vm.x <= sx + cw && vm.y >= sy && vm.y <= sy + ch) {
+                    evolutionChoice = i;
+                    if (clicked) chosen = i;
+                }
+            }
             if (chosen >= 0) {
                 applyEvolutionPath(chosen);
                 if (pendingEvolutions > 0) pendingEvolutions--;
-                // Fecha se nao houver mais pontos de evolucao
                 if (pendingEvolutions <= 0) showEvolutionScreen = false;
             }
         } else {
             if (input.isPressedOnce(Action::NavLeft))  levelUpChoice = (levelUpChoice - 1 + 3) % 3;
             if (input.isPressedOnce(Action::NavRight)) levelUpChoice = (levelUpChoice + 1) % 3;
+            if (IsKeyPressed(KEY_A)) levelUpChoice = 0;
+            if (IsKeyPressed(KEY_S)) levelUpChoice = 1;
+            if (IsKeyPressed(KEY_D)) levelUpChoice = 2;
             int chosen = -1;
             if (input.isPressedOnce(Action::NavSelect)) chosen = levelUpChoice;
-            // Also allow 1/2/3 keys
             if (input.isPressedOnce(Action::Skill1)) chosen = 0;
             if (input.isPressedOnce(Action::Skill2)) chosen = 1;
             if (input.isPressedOnce(Action::Skill3)) chosen = 2;
+            for (int i = 0; i < 3; ++i) {
+                int cw = 280, cg = 30;
+                int sx = (screenWidth - (3 * cw + 2 * cg)) / 2 + i * (cw + cg);
+                int sy = 180, ch = 260;
+                if (vm.x >= sx && vm.x <= sx + cw && vm.y >= sy && vm.y <= sy + ch) {
+                    levelUpChoice = i;
+                    if (clicked) chosen = i;
+                }
+            }
             if (chosen >= 0) {
                 applyLevelUpChoice(chosen);
                 if (pendingLevelUps > 0) pendingLevelUps--;
-                // Se ainda houver pontos, gera novas opcoes e mantem a tela aberta
                 if (pendingLevelUps > 0) {
                     levelUpChoice = 1;
                     generateLevelUpChoices();
@@ -109,10 +121,15 @@ void Game::update(float dt) {
     // Pulso visual do aviso de pontos disponiveis
     if (pendingNotifyPulse > 0.0f) pendingNotifyPulse -= dt;
 
+    const bool modalBlocksHotkeys = chatActive || dialogOpen || shopSystem.open ||
+                                    craftingSystem.open || showInventory ||
+                                    showEquipment || showQuestLog || partyPanel ||
+                                    premiumView;
+
     // Abrir a Hack Tree quando o JOGADOR quiser (tecla X)
-    if (input.isPressedOnce(Action::SkillTree) && !inMainMenu && !paused &&
-        !showLevelUpScreen && !showEvolutionScreen && player.health > 0.0f) {
-        if (showSkillTree) { showSkillTree = false; return; }
+    if (!modalBlocksHotkeys && input.isPressedOnce(Action::SkillTree) &&
+        !inMainMenu && !paused && !showLevelUpScreen && !showEvolutionScreen &&
+        player.health > 0.0f) {
         shopSystem.close(); craftingSystem.open = false;
         showInventory = false; showEquipment = false; showQuestLog = false;
         perkCursor    = 0;
@@ -121,22 +138,24 @@ void Game::update(float dt) {
     }
 
     // Abrir tela de pontos quando o JOGADOR quiser (sem travar o jogo no level up)
-    if (IsKeyPressed(KEY_L) && pendingLevelUps > 0) {
-        shopSystem.close(); craftingSystem.open = false;
-        showInventory = false; showEquipment = false; showQuestLog = false;
-        levelUpChoice = 1;
-        generateLevelUpChoices();
-        showLevelUpScreen   = true;
-        showEvolutionScreen = false;
-        return;
-    }
-    if (IsKeyPressed(KEY_K) && pendingEvolutions > 0) {
-        shopSystem.close(); craftingSystem.open = false;
-        showInventory = false; showEquipment = false; showQuestLog = false;
-        evolutionChoice     = 1;
-        showEvolutionScreen = true;
-        showLevelUpScreen   = false;
-        return;
+    if (!modalBlocksHotkeys && !inMainMenu && !paused && player.health > 0.0f) {
+        if (IsKeyPressed(KEY_L) && pendingLevelUps > 0) {
+            shopSystem.close(); craftingSystem.open = false;
+            showInventory = false; showEquipment = false; showQuestLog = false;
+            levelUpChoice = 1;
+            generateLevelUpChoices();
+            showLevelUpScreen   = true;
+            showEvolutionScreen = false;
+            return;
+        }
+        if (IsKeyPressed(KEY_K) && pendingEvolutions > 0) {
+            shopSystem.close(); craftingSystem.open = false;
+            showInventory = false; showEquipment = false; showQuestLog = false;
+            evolutionChoice     = 1;
+            showEvolutionScreen = true;
+            showLevelUpScreen   = false;
+            return;
+        }
     }
 
     // Bot: gasta pontos acumulados automaticamente (escolha 1 / meio)
@@ -150,40 +169,35 @@ void Game::update(float dt) {
             applyEvolutionPath(1);
             pendingEvolutions--;
         }
-        autoSpendSkillPoints();   // Hack Tree do bot: build ofensiva em ordem fixa
+        autoSpendSkillPoints();
     }
 
-    // HIT-STOP — congela a simulacao por alguns frames no impacto (juice de combate).
-    // Particulas continuam animando para a "pancada" ficar visivel.
+    // HIT-STOP — freezes gameplay simulation briefly on heavy impact.
     if (hitStopTimer > 0.0f) {
         hitStopTimer -= dt;
         particles.update(dt);
         return;
     }
-    // Camera kick de zoom decai com o tempo de gameplay (congela durante hitstop)
     camPunch = std::max(0.0f, camPunch - dt * 5.5f);
-    // Decalques de chao (sangue/queimado) somem aos poucos
     for (auto& d : decals) d.life -= dt;
     decals.erase(std::remove_if(decals.begin(), decals.end(),
         [](const GroundDecal& d){ return d.life <= 0.0f; }), decals.end());
 
-    // F12 toggles the bot
-    if (IsKeyPressed(KEY_F12)) botController.toggle();
+    // F12 toggles the bot (ignored while typing in chat)
+    if (!chatActive && IsKeyPressed(KEY_F12)) botController.toggle();
 
-    // F9 = jump to Inferno Zone (test shortcut)
-    if (IsKeyPressed(KEY_F9)) {
-        transitionToZone(ZoneID::InfernoZone);
-    }
-
-    // P = cycle zones (debug / test) — 11 zones total including InfernoZone
-    if (IsKeyPressed(KEY_P) && !shopSystem.open) {   // P na loja = aba premium
-        int next = ((int)currentZone + 1) % 11;
-        transitionToZone((ZoneID)next);
+    // Debug hotkeys gated behind --debug CLI flag (and blocked in chat/modals).
+    if (debugMode && !modalBlocksHotkeys) {
+        if (IsKeyPressed(KEY_F9)) transitionToZone(ZoneID::InfernoZone);
+        if (IsKeyPressed(KEY_P)) {
+            int next = ((int)currentZone + 1) % 11;
+            transitionToZone((ZoneID)next);
+        }
     }
 
     shopSystem.update(dt);
-    updatePremiumStore(dt);   // aba premium (gems/Stripe) + refresh de saldo
-    updateParty();            // grupo/aliança (party multiplayer — tecla O)
+    updatePremiumStore(dt);
+    if (!chatActive) updateParty();
 
     // Cosméticos aplicados ao modelo do player: tinta da loja comum + skins premium.
     player.hasCosmeticTint = shopSystem.hasCosmeticColor;
@@ -193,122 +207,114 @@ void Game::update(float dt) {
     player.petDrone        = store.ownsItem("pet_drone");
     craftingSystem.update(dt);
 
-    // SlowMo timer (boss kill cinematic) — affects gameplay updates
+    // SlowMo timer (boss kill cinematic) — computed ONCE and applied to all gameplay updates
     float effectiveDt = dt;
     if (slowMoTimer > 0.0f) {
         slowMoTimer -= dt;
         effectiveDt = dt * 0.25f;
+    }
+
+    // Inferno zone — lava + geyser damage (AFTER pause/menu/hitstop guards; routed through takeDamage)
+    if (infernoZone.active && !player.inSafeRefuge) {
+        float lavaDmg = infernoZone.update(effectiveDt, player.position, player.isShielded());
+        if (lavaDmg > 0.0f) {
+            player.takeDamage(lavaDmg);
+            audio.playPlayerHurt();
+            hitFlashTimer = 0.22f;
+            if (botController.active) {
+                botController.damageEvents++;
+                botController.totalDmgTaken += lavaDmg;
+            }
+        }
     }
 
     handleInput(dt);
 
     // Tutorial / achievement systems update (after input, before physics/combat)
     tutorial.update(effectiveDt);
-    if (!tutorial.active && tutorial.currentStep == TutorialStep::Completed && !tutorialRewardGiven) {
+    if (!tutorial.active && !tutorial.isSkipped() &&
+        tutorial.currentStep == TutorialStep::Completed && !tutorialRewardGiven) {
         tutorialRewardGiven = true;
-        player.xp      += 500;
+        player.addXP(500);
         player.credits += 100;
+        totalCreditsEarned += 100;
+        achievements.onCreditsEarned(totalCreditsEarned);
     }
     achievements.update(effectiveDt);
     totalPlaytime += dt;
     achievements.onPlaytime(totalPlaytime / 60.0f);
 
     player.update(effectiveDt);
+    if (player.justLanded && isBlocked(player.position)) {
+        // Push player out to nearest free cell when landing from a jump inside an obstacle.
+        for (int ring = 1; ring <= 6; ++ring) {
+            bool fixed = false;
+            float rad = ring * 24.0f;
+            for (int k = 0; k < 12; ++k) {
+                float a = k * (6.283185f / 12.0f);
+                Vector2 cand = { player.position.x + std::cos(a) * rad,
+                                 player.position.y + std::sin(a) * rad };
+                if (!isBlocked(cand)) { player.position = cand; fixed = true; break; }
+            }
+            if (fixed) break;
+        }
+    }
+    player.updateSpeech(effectiveDt); // expires killStreak & speech timers
     updateCompanions(effectiveDt);
     particles.update(effectiveDt);
-    background.update(effectiveDt);
+    if (!headless) background.update(effectiveDt);
     audio.updateMusic();
 
-    // Light system — dark zone detection and flicker
+    // Light system — ambient mood per zone + dynamic day/night cycle.
+    // Atmospheric rain/lightning only runs in actual dark zones (not sunny phases).
     {
-        bool isDark = true; // pipeline 3D: clima Diablo sempre
-        if (isDark != darkZoneActive) {
-            darkZoneActive = isDark;
-            lightSystem.setEnabled(isDark);
-            if (isDark) {
-                lightSystem.clear();
-                lightSystem.addPlayerLight(player.position);
-                // Torches at fixed scenic positions (spaced around map)
-                lightSystem.addTorchLight({350, 420});
-                lightSystem.addTorchLight({850, 310});
-                lightSystem.addTorchLight({520, 750});
-                lightSystem.addTorchLight({1100, 580});
-                lightSystem.addTorchLight({200, 700});
-                anomalySystem.storm.startAtmospheric();
-            } else if (!anomalySystem.waveActive) {
-                anomalySystem.storm.stop();
-            }
+        bool zoneIsDark = lightSystem.isDarkZone((int)currentZone);
+        if (zoneIsDark != darkZoneActive) {
+            darkZoneActive = zoneIsDark;
+            if (zoneIsDark) anomalySystem.storm.startAtmospheric();
+            else if (!anomalySystem.waveActive) anomalySystem.storm.stop();
         }
-        if (darkZoneActive) {
-            // Pipeline 3D: iluminação ambiente por zona sempre ativa.
-            {
-                Color tCol; float tDark;
-                switch (currentZone) {
-                    // ambientDark reduzido: a mascara e MULTIPLICATIVA e ja vinha
-                    // depois do fog do chao — os dois somados apagavam a cena.
-                    // Clima sombrio vem do MATIZ e do contraste, nao de apagar tudo.
-                    // CONTRASTE ENTRE ZONAS aumentado: matizes quase neutros faziam
-                    // toda fase ler igual. Inferno = laranja-sangue, nexus = cyan,
-                    // floresta = verde profundo, fantasma = azul frio e mais escuro.
-                    case ZoneID::LARuins:       tCol = {228,206,172,255}; tDark = 0.20f; break;
-                    case ZoneID::Bunker:        tCol = {150,182,168,255}; tDark = 0.32f; break;
-                    case ZoneID::KronosForge:   tCol = {250,150, 90,255}; tDark = 0.26f; break;
-                    case ZoneID::KronosNexus:   tCol = {120,220,250,255}; tDark = 0.27f; break;
-                    case ZoneID::Cemetery:      tCol = {140,150,220,255}; tDark = 0.40f; break;
-                    case ZoneID::CursedFarm:    tCol = {206,190,120,255}; tDark = 0.30f; break;
-                    case ZoneID::GhostCity:     tCol = {150,168,210,255}; tDark = 0.42f; break;
-                    case ZoneID::DarkForest:    tCol = {120,200,140,255}; tDark = 0.37f; break;
-                    case ZoneID::Catacombs:     tCol = {170,130,180,255}; tDark = 0.44f; break;
-                    case ZoneID::AbandonedManor:tCol = {180,140,220,255}; tDark = 0.40f; break;
-                    case ZoneID::InfernoZone:   tCol = {255,120, 60,255}; tDark = 0.25f; break;
-                    default:                    tCol = {206,212,226,255}; tDark = 0.27f; break;
-                }
-                // Interpola em ~1,5s em vez de trocar de uma vez: cruzar a fronteira
-                // de bioma vira transicao de luz, nao um corte seco de "outro mundo".
-                {
-                    float k = 1.0f - expf(-GetFrameTime() * 0.8f);
-                    m_ambBaseDark += (tDark - m_ambBaseDark) * k;
-                    m_ambBaseCol.r = (unsigned char)(m_ambBaseCol.r + (tCol.r - m_ambBaseCol.r) * k);
-                    m_ambBaseCol.g = (unsigned char)(m_ambBaseCol.g + (tCol.g - m_ambBaseCol.g) * k);
-                    m_ambBaseCol.b = (unsigned char)(m_ambBaseCol.b + (tCol.b - m_ambBaseCol.b) * k);
-                    lightSystem.ambientColor = m_ambBaseCol;
-                    lightSystem.ambientDark  = m_ambBaseDark;
-                }
-
-                // ── CICLO DIA/NOITE (mundo vivo): noite escura/azulada, dia claro ──
-                worldClock += GetFrameTime() / 420.0f;          // ciclo completo ~7 min
-                if (worldClock >= 1.0f) worldClock -= 1.0f;
-                float sun = sinf(worldClock * 6.2831853f - 1.5707963f) * 0.5f + 0.5f; // 0=noite,1=meio-dia
-                worldSun = sun;
-                lightSystem.ambientDark += (1.0f - sun) * 0.20f; // escurece à noite
-                if (lightSystem.ambientDark > 0.52f) lightSystem.ambientDark = 0.52f;  // teto: noite legivel
-                {
-                    Color d = lightSystem.ambientColor;
-                    Color n = { 104, 132, 196, 255 };            // azul noturno (mais claro: luar, nao breu)
-                    lightSystem.ambientColor = {
-                        (unsigned char)(n.r + (int)((d.r - n.r) * sun)),
-                        (unsigned char)(n.g + (int)((d.g - n.g) * sun)),
-                        (unsigned char)(n.b + (int)((d.b - n.b) * sun)), 255 };
-                }
-                lightSystem.clear();
-                lightSystem.addPlayerLight(player.position);
-                for (int i = 0; i < 5; ++i) { float a = i * 1.25664f;
-                    lightSystem.addTorchLight({ player.position.x + cosf(a)*360.0f, player.position.y + sinf(a)*360.0f }); }
-                int lit = 0;
-                for (auto& b : buildingSystem.buildings) { if (b.active && lit < 10 && Vector2Distance(b.position, player.position) < 850.0f) { lightSystem.addBuildingLight(b.position); lit++; } }
-            }
-            lightSystem.updateFlicker(dt);
-            lightSystem.updatePlayerPos(player.position);
+        lightSystem.setEnabled(true);
+        Color tCol; float tDark;
+        switch (currentZone) {
+            case ZoneID::LARuins:       tCol = {228,206,172,255}; tDark = 0.20f; break;
+            case ZoneID::Bunker:        tCol = {150,182,168,255}; tDark = 0.32f; break;
+            case ZoneID::KronosForge:   tCol = {250,150, 90,255}; tDark = 0.26f; break;
+            case ZoneID::KronosNexus:   tCol = {120,220,250,255}; tDark = 0.27f; break;
+            case ZoneID::Cemetery:      tCol = {140,150,220,255}; tDark = 0.40f; break;
+            case ZoneID::CursedFarm:    tCol = {206,190,120,255}; tDark = 0.30f; break;
+            case ZoneID::GhostCity:     tCol = {150,168,210,255}; tDark = 0.42f; break;
+            case ZoneID::DarkForest:    tCol = {120,200,140,255}; tDark = 0.37f; break;
+            case ZoneID::Catacombs:     tCol = {170,130,180,255}; tDark = 0.44f; break;
+            case ZoneID::AbandonedManor:tCol = {180,140,220,255}; tDark = 0.40f; break;
+            case ZoneID::InfernoZone:   tCol = {255,120, 60,255}; tDark = 0.25f; break;
+            default:                    tCol = {206,212,226,255}; tDark = 0.27f; break;
         }
+        float k = 1.0f - expf(-dt * 0.8f);
+        m_ambBaseDark += (tDark - m_ambBaseDark) * k;
+        m_ambBaseCol.r = (unsigned char)(m_ambBaseCol.r + (tCol.r - m_ambBaseCol.r) * k);
+        m_ambBaseCol.g = (unsigned char)(m_ambBaseCol.g + (tCol.g - m_ambBaseCol.g) * k);
+        m_ambBaseCol.b = (unsigned char)(m_ambBaseCol.b + (tCol.b - m_ambBaseCol.b) * k);
+        lightSystem.ambientColor = m_ambBaseCol;
+        lightSystem.ambientDark  = m_ambBaseDark;
 
-    // SlowMo timer (boss kill cinematic) — affects gameplay updates
-    float effectiveDt = dt;
-    if (slowMoTimer > 0.0f) {
-        slowMoTimer -= dt;
-        effectiveDt = dt * 0.25f;
+        worldClock += effectiveDt / 420.0f;
+        if (worldClock >= 1.0f) worldClock -= 1.0f;
+        float sun = sinf(worldClock * 6.2831853f - 1.5707963f) * 0.5f + 0.5f;
+        worldSun = sun;
+        lightSystem.ambientDark += (1.0f - sun) * 0.20f;
+        if (lightSystem.ambientDark > 0.52f) lightSystem.ambientDark = 0.52f;
+        Color d = lightSystem.ambientColor;
+        Color n = { 104, 132, 196, 255 };
+        lightSystem.ambientColor = {
+            (unsigned char)(n.r + (int)((d.r - n.r) * sun)),
+            (unsigned char)(n.g + (int)((d.g - n.g) * sun)),
+            (unsigned char)(n.b + (int)((d.b - n.b) * sun)), 255 };
+        collectDynamicLights();
+        lightSystem.updateFlicker(dt);
+        lightSystem.updatePlayerPos(player.position);
     }
 
-    // Screen shake — sinusoidal decay
     // Session time + story banner timer
     sessionTime += dt;
     if (storyBannerTimer  > 0.0f) storyBannerTimer  -= dt;
@@ -587,15 +593,15 @@ void Game::update(float dt) {
         // Process incoming chat messages from network
         auto incomingChats = net.drainChats();
         for (const auto& ch : incomingChats) {
-            uint32_t senderId = ch.first;
+            const std::string& senderId = ch.first;
             const std::string& text = ch.second;
             activeChats[senderId] = { text, 4.0f };
         }
     }
 
     // Animais / vida selvagem
-    updateAnimals(dt);
-    updateCityFolk(dt);   // civis perambulando pela cidade
+    updateAnimals(effectiveDt);
+    updateCityFolk(effectiveDt);
 
     // Spawn enemies — COM LIMITE para nao acumular sem fim (perf + estabilidade).
     // O cap escala um pouco com a dificuldade; bosses/minions ainda podem somar.
@@ -634,16 +640,17 @@ void Game::update(float dt) {
     if (saveTimer >= 30.0f) { if (canAutoSave()) autoSave(); saveTimer = 0.0f; }
 
     // Update enemies and collect shooting requests
+    struct PendingSummon { Vector2 pos; int count; };
+    std::vector<PendingSummon> pendingSummons;
     int enemyIdx = 0;
     for (auto& enemy : enemies) {
         Vector2 prevPos = enemy.position;
-        // Ponto de aproximacao tatico: longe do jogador o inimigo vai pro flanco
-        // ou corta a retaguarda; colado, recebe a posicao REAL (senao a mira e o
-        // telegrafo de ataque apontariam para o lugar errado).
-        Vector2 aim = enemy.isBoss()
+        bool isMelee = (enemy.shootRange <= 40.0f);
+        // Use real player position for ranged enemies so approachPoint never throws off aim.
+        Vector2 aim = (enemy.isBoss() || !isMelee)
                     ? player.position
                     : director.approachPoint(enemyIdx++, enemy.position, player.position);
-        enemy.update(dt, aim);
+        enemy.update(effectiveDt, aim);
 
         // Colisao com paredes — inimigos NAO atravessam mais paredes.
         // Desliza ao longo da parede (separacao por eixo) em vez de parar seco.
@@ -731,11 +738,17 @@ void Game::update(float dt) {
             }
         }
 
-        // Enemy shoots
+        // Enemy shoots (propagates enemy.shootRange instead of hardcoded 380px)
+        // ZombieLord uses shootDamage <= 0 as a summon signal (do not emit a 0-dmg projectile).
         if (enemy.wantsToShoot) {
-            enemyProjectiles.emplace_back(enemy.position, enemy.shootDirection,
-                                          enemy.shootDamage, enemy.shootSpeed,
-                                          enemy.projectileColor);
+            if (enemy.type == EnemyType::ZombieLord && enemy.shootDamage <= 0.0f) {
+                pendingSummons.push_back({enemy.position, 4});
+            } else {
+                enemyProjectiles.emplace_back(enemy.position, enemy.shootDirection,
+                                              enemy.shootDamage, enemy.shootSpeed,
+                                              enemy.projectileColor,
+                                              std::max(380.0f, enemy.shootRange + 80.0f));
+            }
         }
 
         // Kamikaze / Zergling explosion
@@ -753,7 +766,7 @@ void Game::update(float dt) {
                 triggerShake(isZergling ? 5.0f : 9.0f, 0.22f);
             }
             for (auto& other : enemies) {
-                if (&other == &enemy) continue;
+                if (&other == &enemy || other.isDead()) continue;
                 if (Vector2Distance(enemy.position, other.position) <= explodeRadius)
                     other.takeDamage(enemy.damage * 0.6f);
             }
@@ -764,13 +777,28 @@ void Game::update(float dt) {
                 particles.spawnExplosion(enemy.position, {255,120,0,255}, 25);
                 particles.spawnExplosion(enemy.position, {255,220,80,255}, 12);
             }
-            enemy.takeDamage(9999.0f);
+            enemy.health = 0.0f; // guaranteed self-destruct regardless of scaling/shields
             enemy.wantsToExplode = false;
         }
     }
 
-    // Separation steering com GRID ESPACIAL — evita O(N^2) em Threat alto.
-    // So compara inimigos na mesma celula e nas 8 adjacentes.
+    // Deferred ZombieLord horde summons (respecting enemyCap, safe zone, obstacles)
+    if (!pendingSummons.empty()) {
+        const int summonCap = 55 + (int)difficulty * 12 + threatLevel * 3;
+        for (const auto& s : pendingSummons) {
+            for (int k = 0; k < s.count && (int)enemies.size() < summonCap; ++k) {
+                float a = (float)k * (2.0f * PI / (float)std::max(1, s.count)) + GetRandomValue(0, 628) * 0.001f;
+                Vector2 sp = { s.pos.x + std::cos(a) * 64.0f, s.pos.y + std::sin(a) * 64.0f };
+                clampInsideOpenWorldBounds(sp, 120.0f);
+                if (!inSafeZone(sp) && !isBlocked(sp)) {
+                    enemies.emplace_back(sp, EnemyType::ZombieHorde, true);
+                    applyEnemyScaling(enemies.back());
+                }
+            }
+        }
+    }
+
+    // Separation steering with floor-based spatial grid (safe for negative coordinates)
     {
         const float CELL = 64.0f;
         std::unordered_map<long long, std::vector<int>> grid;
@@ -779,18 +807,18 @@ void Game::update(float dt) {
             return ((long long)cx << 32) ^ (long long)(unsigned int)cy;
         };
         for (int i = 0; i < (int)enemies.size(); ++i)
-            grid[key((int)(enemies[i].position.x / CELL),
-                     (int)(enemies[i].position.y / CELL))].push_back(i);
+            grid[key((int)std::floor(enemies[i].position.x / CELL),
+                     (int)std::floor(enemies[i].position.y / CELL))].push_back(i);
 
         for (int i = 0; i < (int)enemies.size(); ++i) {
-            int cx = (int)(enemies[i].position.x / CELL);
-            int cy = (int)(enemies[i].position.y / CELL);
+            int cx = (int)std::floor(enemies[i].position.x / CELL);
+            int cy = (int)std::floor(enemies[i].position.y / CELL);
             for (int ox = -1; ox <= 1; ++ox)
             for (int oy = -1; oy <= 1; ++oy) {
                 auto it = grid.find(key(cx+ox, cy+oy));
                 if (it == grid.end()) continue;
                 for (int j : it->second) {
-                    if (j <= i) continue;   // cada par so uma vez
+                    if (j <= i) continue;
                     float dx = enemies[i].position.x - enemies[j].position.x;
                     float dy = enemies[i].position.y - enemies[j].position.y;
                     float minDist = enemies[i].radius + enemies[j].radius + 4.0f;
@@ -799,10 +827,10 @@ void Game::update(float dt) {
                         float d = std::sqrt(d2);
                         float push = (minDist - d) * 0.5f;
                         float nx = dx / d, ny = dy / d;
-                        enemies[i].position.x += nx * push;
-                        enemies[i].position.y += ny * push;
-                        enemies[j].position.x -= nx * push;
-                        enemies[j].position.y -= ny * push;
+                        Vector2 ni = { enemies[i].position.x + nx * push, enemies[i].position.y + ny * push };
+                        Vector2 nj = { enemies[j].position.x - nx * push, enemies[j].position.y - ny * push };
+                        if (!isBlocked(ni) && !inSafeZone(ni)) enemies[i].position = ni;
+                        if (!isBlocked(nj) && !inSafeZone(nj)) enemies[j].position = nj;
                     }
                 }
             }
@@ -827,10 +855,9 @@ void Game::update(float dt) {
         std::vector<Enemy*> enemyPtrs;
         enemyPtrs.reserve(enemies.size());
         for (auto& e : enemies) enemyPtrs.push_back(&e);
-        buildingSystem.update(dt, player.position, &enemyProjectiles, enemyPtrs);
+        buildingSystem.update(effectiveDt, player.position, &enemyProjectiles, enemyPtrs);
 
-        // Collect building-generated resources
-        int genCredits  = buildingSystem.collectCredits();
+        int genCredits   = buildingSystem.collectCredits();
         int genMaterials = buildingSystem.collectMaterials();
         if (genCredits  > 0) {
             player.credits += genCredits;
@@ -838,42 +865,56 @@ void Game::update(float dt) {
             achievements.onCreditsEarned(totalCreditsEarned);
             damageNumbers.push_back({player.position, (float)genCredits,  {255,220,0,255}, 1.2f, "$"});
         }
-        if (genMaterials > 0) materialMetal   += genMaterials;
+        if (genMaterials > 0) {
+            materialMetal += genMaterials;
+            for (int m = 0; m < genMaterials; ++m) {
+                Item scrap;
+                scrap.position = player.position;
+                scrap.initFromType(ItemType::MetalScrap);
+                scrap.pickedUp = true;
+                player.inventory.push_back(scrap);
+            }
+        }
 
-        // Building heals
+        // Building heals (latched cleanly once per healRate cycle)
         buildingSystem.healPlayerIfNear(player.position, player.health, player.maxHealth);
 
-        // Spawn friend projectiles
+        // Spawn friendly projectiles (range and speed in correct order!)
         for (auto& shot : buildingSystem.pendingShots) {
-            projectiles.emplace_back(shot.origin, shot.dir, shot.damage, shot.speed, 300.f, shot.color);
-            particles.spawnHit(shot.origin, Color{255,220,120,255}, 5); // muzzle flash
+            projectiles.emplace_back(shot.origin, shot.dir, shot.damage, shot.range, shot.speed, shot.color);
+            particles.spawnHit(shot.origin, Color{255,220,120,255}, 5);
         }
     }
 
     // ── Anomaly Portal System ─────────────────────────────────────────────────
     if (!anomalySystem.hasActiveWave()) {
-        anomalyWaveTimer += dt;
+        anomalyWaveTimer += effectiveDt;
         if (anomalyWaveTimer >= anomalyWaveCooldown) {
             anomalyWaveTimer = 0.0f;
             int mapW = tilemap.width  * Tilemap::tileSize;
             int mapH = tilemap.height * Tilemap::tileSize;
             if (openWorldMode) {
-                anomalySystem.spawnWave(mapW, mapH, player.position, safeZoneCenter, owPhaseRadius);
+                anomalySystem.spawnWave(mapW, mapH, player.position, safeZoneCenter, owPhaseRadius, safeZoneRadius);
             } else {
                 anomalySystem.spawnWave(mapW, mapH, player.position);
             }
+            tutorial.onPortalFound();
             triggerPlayerSpeech("Anomalias detectadas! Feche os portais!", 3.5f);
             showStoryBanner("!! ANOMALIA DETECTADA !!", "Feche todos os portais para continuar");
         }
     }
-    anomalySystem.update(dt, player.position);
+    anomalySystem.update(effectiveDt, player.position);
 
-    // Spawn enemies from portals
+    // Spawn scaled enemies from portals (respecting enemy cap)
     {
         int portalEnemyType; Vector2 portalSpawnPos;
-        auto isFree = [this](Vector2 pos) { return !isBlocked(pos); };
+        auto isFree = [this](Vector2 pos) { return !isBlocked(pos) && !inSafeZone(pos); };
         if (anomalySystem.pollSpawn(portalEnemyType, portalSpawnPos, isFree)) {
-            enemies.emplace_back(portalSpawnPos, (EnemyType)portalEnemyType);
+            int enemyCap = 55 + (int)difficulty * 12 + threatLevel * 3;
+            if ((int)enemies.size() < enemyCap) {
+                enemies.emplace_back(portalSpawnPos, (EnemyType)portalEnemyType);
+                applyEnemyScaling(enemies.back());
+            }
         }
     }
 
@@ -882,12 +923,12 @@ void Game::update(float dt) {
         if (!proj.active) continue;
         if (anomalySystem.checkProjectileHit(proj.position, proj.radius, proj.damage)) {
             proj.active = false;
+            tutorial.onPortalFound();
         }
     }
 
-    // All portals closed — reward
-    if (anomalySystem.waveActive && anomalySystem.countOpen() == 0) {
-        anomalySystem.waveActive = false;
+    // All portals closed — reliably grant reward via latched flag
+    if (anomalySystem.consumeWaveCompleted()) {
         totalPortalsClosed++;
         achievements.onPortalClosed(totalPortalsClosed);
         player.credits += 500;
@@ -896,7 +937,6 @@ void Game::update(float dt) {
         player.addXP(2500);
         triggerPlayerSpeech("Todas anomalias fechadas! Zona segura.", 3.5f);
 
-        // Quest tracking: ClosePortal avanca ao fechar uma wave de portais.
         for (auto& q : quests) {
             if (!q.completed && q.active && q.type == QuestType::ClosePortal) {
                 q.updateProgress(1);
@@ -906,11 +946,11 @@ void Game::update(float dt) {
     }
     // ──────────────────────────────────────────────────────────────────────────
 
-    updateProjectiles(dt);
-    updateEnemyProjectiles(dt);
-    updateItems(dt);
-    updateXPOrbs(dt);
-    checkCollisions();
+    updateProjectiles(effectiveDt);
+    updateEnemyProjectiles(effectiveDt);
+    updateItems(effectiveDt);
+    updateXPOrbs(effectiveDt);
+    checkCollisions(effectiveDt);
     drainLevelUps();      // credita os niveis ganhos neste frame (qualquer fonte)
     // A IA aprende com ESTE frame: distancia, movimentacao, ritmo de abate e dano
     // sofrido alimentam o diretor, que responde no spawn e na tatica.
@@ -948,13 +988,22 @@ void Game::update(float dt) {
         }
     }
 
-    // Player death - respawn (na Arca, se houver uma construida)
+    // Player death - respawn (prevents free phase boss skip & final boss softlock)
     if (player.health <= 0.0f) {
         audio.playPlayerDeath();
         triggerPlayerSpeech("NAO... nao acabou ainda!", 3.0f);
         totalDeaths++;
+        if (botController.active) {
+            botController.deathCount++;
+            botController.addLog("MORTE EM COMBATE");
+        }
         achievements.onDeathCount(totalDeaths);
         enemies.clear();
+        bossSpawned = false;
+        if (!gameWon) {
+            finalBossAlive   = false;
+            finalBossSpawned = false;
+        }
         items.clear();
         projectiles.clear();
         enemyProjectiles.clear();
@@ -963,12 +1012,10 @@ void Game::update(float dt) {
 
         Vector2 arkPos;
         if (buildingSystem.getArkPosition(arkPos)) {
-            // Renasce na Arca com mais vida (75%) — a Arca e seu ponto de retorno
             player.position = arkPos;
             player.health   = player.maxHealth * 0.75f;
             triggerPlayerSpeech("Renascido na Arca. De volta a luta.", 3.0f);
         } else {
-            // Sem Arca: renasce na ZONA SEGURA (refugio inicial) com 60%
             player.health  = player.maxHealth * 0.6f;
             player.position = safeZoneCenter;
             triggerPlayerSpeech("De volta a base segura. Recupere-se e prepare-se.", 3.5f);
@@ -978,23 +1025,28 @@ void Game::update(float dt) {
     // Process dead enemies
     nearNpcIndex = -1;
     std::vector<Enemy> splitSpawns;
-    bool pendingOmega = false;   // spawn do Omega adiado p/ DEPOIS do loop (push no loop invalidaria `it`)
+    bool pendingOmega = false;
 
     for (auto it = enemies.begin(); it != enemies.end();) {
         if (it->isDead()) {
+            // Check UndeadEnforcer resurrection BEFORE dropping loot/XP/kill credit!
+            if (it->type == EnemyType::UndeadEnforcer && !it->hasRevived) {
+                it->hasRevived = true;
+                it->health     = it->maxHealth * 0.30f;
+                particles.spawnExplosion(it->position, {160, 0, 220, 255}, 20);
+                triggerShake(3.0f, 0.15f);
+                ++it;
+                continue;
+            }
+
             if (it->shouldDropLoot()) {
                 it->markLootDropped();
 
-                // Morte por sync de rede (flag no inimigo) → não rebroadcastar.
-                if (it->netKilled) {
-                    // já tratada pela rede; nada a enviar
-                } else {
-                    if (netActive) {
-                        uint32_t cx = (uint32_t)(it->position.x / 10.0f) & 0xFFFF;
-                        uint32_t cy = (uint32_t)(it->position.y / 10.0f) & 0xFFFF;
-                        uint32_t compId = (cx << 16) | cy;
-                        net.sendEnemyDeath(compId);
-                    }
+                if (!it->netKilled && netActive) {
+                    int16_t sx = (int16_t)std::clamp((int)std::floor(it->position.x / 10.0f), -32768, 32767);
+                    int16_t sy = (int16_t)std::clamp((int)std::floor(it->position.y / 10.0f), -32768, 32767);
+                    uint32_t compId = ((uint32_t)(uint16_t)sx << 16) | (uint32_t)(uint16_t)sy;
+                    net.sendEnemyDeath(compId);
                 }
 
                 playEnemyDeathSound(*it);   // som de morte por facção/tipo
@@ -1213,6 +1265,7 @@ void Game::update(float dt) {
                     finalBossAlive = false;
                     gameWon        = true;
                     victoryTimer   = 0.0f;
+                    achievements.onDeathCount(totalDeaths); // unlocks no_death on 0-death victory
                     triggerShake(20.0f, 1.0f);
                     triggerPlayerSpeech("Acabou... a humanidade esta livre.", 6.0f);
                     audio.playLevelUp();
@@ -1240,7 +1293,8 @@ void Game::update(float dt) {
                     };
                     triggerPlayerSpeech(killLines[GetRandomValue(0,6)], 3.0f);
                 }
-                if (it->type == EnemyType::Boss || it->type == EnemyType::AlienBoss || it->type == EnemyType::OmegaBoss) {
+                bool isBossKill = it->isBoss();
+                if (isBossKill) {
                     static const char* bossLines[] = { "CHEFE ABATIDO. Missao cumprida.", "Um a menos pra humanidade.", "Era isso? Vim preparado.", "KRONOS - seu tempo acabou." };
                     triggerPlayerSpeech(bossLines[GetRandomValue(0,3)], 5.0f);
                 }
@@ -1248,28 +1302,50 @@ void Game::update(float dt) {
                 // Shake on kill
                 triggerShake(4.0f, 0.12f);
 
-                // Quest progress — GENERICO por tipo (qualquer kill conta nas quests
-                // de caca; boss conta nas de boss). Garante que as barras enchem.
-                bool isBossKill = (it->type == EnemyType::Boss ||
-                                   it->type == EnemyType::AlienBoss ||
-                                   it->type == EnemyType::OmegaBoss);
+                // Quest progress — respects targetEnemyType and family/zone quest filters
                 for (auto& q : quests) {
                     if (q.completed || !q.active) continue;
                     if (q.type == QuestType::Kill) {
-                        q.updateProgress(1);
+                        bool match = (q.targetEnemyType < 0 || q.targetEnemyType == (int)it->type);
+                        if (q.id == "q_fantasmas") {
+                            match = (it->type == EnemyType::Ghost || it->type == EnemyType::GhostElite);
+                        } else if (q.id == "q_zumbis") {
+                            match = (it->type == EnemyType::Zombie || it->type == EnemyType::ZombieHorde ||
+                                     it->type == EnemyType::ZombieRager);
+                        } else if (q.id == "q_nocturna") {
+                            match = darkZoneActive;
+                        }
+                        if (match) q.updateProgress(1);
                     } else if (q.type == QuestType::KillBoss && isBossKill) {
-                        q.updateProgress(1);
-                        slowMoTimer = 1.8f; // cinematic slow-mo on boss kill
+                        if (q.targetEnemyType < 0 || q.targetEnemyType == (int)it->type)
+                            q.updateProgress(1);
+                        slowMoTimer = 1.8f;
                     }
                     if (q.isComplete() && !q.rewardGiven) grantQuestRewards(q);
                 }
 
-                // MorphX split
+                // MorphX / Broodmother / DarkMatter death spawns
                 if (it->type == EnemyType::MorphX && !it->hasSplit && !it->isMinion) {
                     it->hasSplit = true;
                     splitSpawns.emplace_back(it->position, EnemyType::MorphX, true);
                     Vector2 p2 = {it->position.x + 30, it->position.y - 20};
                     splitSpawns.emplace_back(p2, EnemyType::MorphX, true);
+                } else if (it->type == EnemyType::Broodmother && !it->hasSplit) {
+                    it->hasSplit = true;
+                    for (int z = 0; z < 3; ++z) {
+                        float a = z * 2.0944f;
+                        splitSpawns.emplace_back(
+                            Vector2{it->position.x + std::cos(a) * 32.0f, it->position.y + std::sin(a) * 32.0f},
+                            EnemyType::Zergling);
+                    }
+                } else if (it->type == EnemyType::DarkMatter && !it->hasSplit && !it->isMinion) {
+                    it->hasSplit = true;
+                    for (int d = 0; d < 2; ++d) {
+                        float a = d * 3.14159f;
+                        splitSpawns.emplace_back(
+                            Vector2{it->position.x + std::cos(a) * 26.0f, it->position.y + std::sin(a) * 26.0f},
+                            EnemyType::DarkMatter, true);
+                    }
                 }
             }
 
@@ -1277,12 +1353,12 @@ void Game::update(float dt) {
             if (it->isElite && it->eliteMod == 2) {
                 float aoe = 120.0f;
                 for (auto& other : enemies) {
-                    if (&other != &(*it) && Vector2Distance(it->position, other.position) < aoe) {
+                    if (&other != &(*it) && !other.isDead() && Vector2Distance(it->position, other.position) < aoe) {
                         other.takeDamage(it->maxHealth * 0.4f);
                     }
                 }
-                audio.playPlayerHurt();
                 if (Vector2Distance(it->position, player.position) < aoe && !player.isShielded()) {
+                    audio.playPlayerHurt();
                     player.takeDamage(30.0f);
                     noteHurtDir(it->position);
                     hitFlashTimer = 0.35f;
@@ -1297,16 +1373,6 @@ void Game::update(float dt) {
                 audio.playExplosion();
             }
 
-            // UndeadEnforcer ressurreicao — revive com 30% HP uma vez
-            if (it->type == EnemyType::UndeadEnforcer && !it->hasRevived) {
-                it->hasRevived = true;
-                it->health     = it->maxHealth * 0.30f;
-                particles.spawnExplosion(it->position, {160, 0, 220, 255}, 20);
-                triggerShake(3.0f, 0.15f);
-                ++it;
-                continue;
-            }
-
             it = enemies.erase(it);
         } else {
             ++it;
@@ -1315,7 +1381,6 @@ void Game::update(float dt) {
 
     for (auto& s : splitSpawns) enemies.push_back(s);
 
-    // Omega boss adiado: entrou depois do loop, sem invalidar iteradores.
     if (pendingOmega) spawnOmegaBoss();
 
     // Check NPC proximity
@@ -1326,17 +1391,17 @@ void Game::update(float dt) {
         }
     }
 
-    // Quest rewards + conclusao de quests de Zona (ao estar na zona alvo)
+    // Quest rewards + zone quests (targetZoneId >= 0 preferred, fallback to target)
     for (auto& q : quests) {
+        int wantZone = (q.targetZoneId >= 0) ? q.targetZoneId : q.target;
         if (!q.completed && q.active && q.type == QuestType::Zone &&
-            (int)currentZone == q.target && !q.isComplete()) {
-            q.updateProgress(q.target);   // chegou na zona — completa
+            (int)currentZone == wantZone && !q.isComplete()) {
+            q.updateProgress(q.target);
         }
         if (q.isComplete() && !q.rewardGiven) {
             grantQuestRewards(q);
         }
-}
-}
+    }
 }
 
 void Game::movePlayerWithSlide(Vector2 direction, float dt) {
@@ -1410,7 +1475,38 @@ void Game::handleInput(float dt) {
         return;
     }
 
-    if (IsKeyPressed(KEY_ENTER) && !craftingSystem.open && !shopSystem.open && !showInventory) {
+    // Modal overlays consume input before chat/gameplay
+    if (tutorial.isBlockingInput() && !botController.active) {
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            tutorial.completeStep(TutorialStep::Welcome);
+        return;
+    }
+
+    if (partyPanel) {
+        if (IsKeyPressed(KEY_O) || IsKeyPressed(KEY_ESCAPE)) partyPanel = false;
+        return;
+    }
+
+    if (showEquipment) {
+        if (IsKeyPressed(KEY_G) || IsKeyPressed(KEY_ESCAPE)) showEquipment = false;
+        return;
+    }
+
+    if (showQuestLog) {
+        if (IsKeyPressed(KEY_J) || IsKeyPressed(KEY_ESCAPE)) showQuestLog = false;
+        float wh = GetMouseWheelMove();
+        if (wh != 0.0f) questLogScroll -= (int)wh;
+        if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) questLogScroll += 1;
+        if (IsKeyPressed(KEY_UP)   || IsKeyPressed(KEY_W)) questLogScroll -= 1;
+        int maxScroll = std::max(0, (int)quests.size() - 6);
+        questLogScroll = std::max(0, std::min(questLogScroll, maxScroll));
+        return;
+    }
+
+    // Avoid opening chat when pressing ENTER on an open phase portal
+    bool nearOpenPortal = owPortalOpen && Vector2Distance(player.position, owPortalPos) < 105.0f;
+    if (IsKeyPressed(KEY_ENTER) && !nearOpenPortal && !craftingSystem.open &&
+        !shopSystem.open && !showInventory && !dialogOpen) {
         chatActive = true;
         chatInput.clear();
         return;
@@ -1419,15 +1515,13 @@ void Game::handleInput(float dt) {
     // ── Crafting system absorbs all input when open ───────────────────────────
     if (craftingSystem.open) {
         if (IsKeyPressed(KEY_ESCAPE)) { craftingSystem.open = false; return; }
-        if (IsKeyPressed(KEY_UP))   craftingSystem.selected = (craftingSystem.selected - 1 + (int)craftingSystem.recipes.size()) % (int)craftingSystem.recipes.size();
-        if (IsKeyPressed(KEY_DOWN)) craftingSystem.selected = (craftingSystem.selected + 1) % (int)craftingSystem.recipes.size();
+        craftingSystem.handleInput();
         Equipment outEquip;
         Item      outItem;
         bool      gotEquip = false;
         bool      crafted  = false;
         if (IsKeyPressed(KEY_ENTER) && !craftingSystem.crafting)
             crafted = craftingSystem.tryCraft(player.inventory, outEquip, outItem, gotEquip);
-        // Mouse: hover/clique nas receitas e botao CRAFTAR
         {
             Vector2 vm = virtualizeMousePos(GetMousePosition());
             bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
@@ -1443,18 +1537,22 @@ void Game::handleInput(float dt) {
                 particles.spawnLevelUp(player.position);
                 audio.playLevelUp();
             } else {
-                outItem.position   = player.position;
-                outItem.pickupDelay = 0.0f;
-                outItem.lifetime   = 60.0f;
-                items.push_back(outItem);
+                player.addItem(outItem); // goes straight to inventory instead of instant auto-consume
                 audio.playPickup();
             }
+            // Keep materialMetal/Carapace synced with inventory after crafting consumes materials
+            materialMetal    = CraftingSystem::countMaterial(player.inventory, ItemType::MetalScrap);
+            materialCarapace = CraftingSystem::countMaterial(player.inventory, ItemType::AlienCarapace);
         }
         return;
     }
 
-    // ── Shop absorbs all input when open ─────────────────────────────────────
+    // ── Shop absorbs all input when open (skip NPC shop input while Premium Store tab is active) ──
     if (shopSystem.open) {
+        if (premiumView) {
+            if (IsKeyPressed(KEY_TAB)) shopSystem.close();
+            return;
+        }
         shopSystem.handleInput();
         Equipment outEquip;
         Item      outItem;
@@ -1462,12 +1560,10 @@ void Game::handleInput(float dt) {
         bool      gotCosmetic = false;
         Color     cosmeticCol = WHITE;
         bool      bought      = false;
-        // Compra por TECLADO (ENTER) ...
         if (IsKeyPressed(KEY_ENTER)) {
             bought = shopSystem.tryBuy(player.credits, outEquip, outItem,
                                        gotEquip, gotCosmetic, cosmeticCol);
         }
-        // ... ou por MOUSE (hover/clique nos botoes)
         {
             Vector2 vm = virtualizeMousePos(GetMousePosition());
             bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
@@ -1486,10 +1582,7 @@ void Game::handleInput(float dt) {
                 particles.spawnLevelUp(player.position);
                 audio.playPickup();
             } else {
-                outItem.position   = player.position;
-                outItem.pickupDelay = 0.0f;
-                outItem.lifetime   = 60.0f;
-                items.push_back(outItem);
+                player.addItem(outItem); // goes straight into inventory for manual [F] use
                 audio.playPickup();
             }
         }
@@ -1499,14 +1592,13 @@ void Game::handleInput(float dt) {
     // ── Inventory absorbs 1/2/3/U when open ──────────────────────────────────
     if (showInventory) {
         player.handleInventoryInput();
-        // Mouse: clique seleciona/equipa/usa; botão X fecha.
         bool lc = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
         bool rc = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
         if (lc || rc) {
             Vector2 vm = virtualizeMousePos(GetMousePosition());
             if (player.handleInventoryMouse(vm, lc, rc)) showInventory = false;
         }
-        if (IsKeyPressed(KEY_I)) showInventory = false;
+        if (IsKeyPressed(KEY_I) || IsKeyPressed(KEY_ESCAPE)) showInventory = false;
         return;
     }
 
@@ -1585,27 +1677,28 @@ void Game::handleInput(float dt) {
         // Se soltar SHIFT no meio do arrasto, cancela a selecao (volta a andar)
         if (rtsDragging && !selectMod) rtsDragging = false;
 
-        // Botao DIREITO = ordem de mover as unidades selecionadas
+        // Right-click = move selected RTS units (consumes click so melee won't double-fire)
         if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && rtsHasUnits) {
             buildingSystem.orderMove(mouseWorld);
+            producedThisClick = true;
         }
     }
 
-    // ── Click-to-move (Diablo) — esquerdo sozinho SEMPRE anda (sem marcar) ────
-    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !dialogOpen && !rtsDragging) {
+    // ── Click-to-move (Diablo) — disabled while building or in dialogue ───────
+    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !dialogOpen && !rtsDragging &&
+        !buildingSystem.buildModeActive) {
         moveTarget = mouseWorld;
         hasTarget  = true;
         tutorial.onPlayerMoved();
     }
 
-    // CORRER (segurar SHIFT via InputMap) e PULAR (ESPAÇO) — pulo cruza obstaculos baixos
+    // CORRER (segurar SHIFT via InputMap) e PULAR (ESPAÇO)
     player.sprinting = input.isPressed(Action::Sprint);
-    if (input.isPressedOnce(Action::Jump)) { player.startJump(); audio.playFootstep(); }
-    // Durante o pulo a colisao com parede e relaxada (passa por cima)
+    if (!dialogOpen && input.isPressedOnce(Action::Jump)) { player.startJump(); audio.playFootstep(); }
     bool airborne = player.isJumping && player.jumpZ > 8.0f;
 
-    // WASD also sets move direction (alternative control)
-    {
+    // WASD (disabled while dialogue is open)
+    if (!dialogOpen) {
         Vector2 wasd = {0, 0};
         if (input.isPressed(Action::MoveUp))    wasd.y -= 1.0f;
         if (input.isPressed(Action::MoveDown))  wasd.y += 1.0f;
@@ -1613,47 +1706,46 @@ void Game::handleInput(float dt) {
         if (input.isPressed(Action::MoveRight)) wasd.x += 1.0f;
         float wlen = std::sqrt(wasd.x*wasd.x + wasd.y*wasd.y);
         if (wlen > 0.0f) {
-            if (airborne) {
-                player.move(wasd, dt);
-            } else {
-                movePlayerWithSlide(wasd, dt);
-            }
-            hasTarget = false; // WASD cancels click target
+            if (airborne) player.move(wasd, dt);
+            else          movePlayerWithSlide(wasd, dt);
+            hasTarget = false;
             tutorial.onPlayerMoved();
         }
     }
 
     // Move toward click target
-    if (hasTarget) {
+    if (!dialogOpen && hasTarget) {
         Vector2 toTarget = {moveTarget.x - player.position.x,
                             moveTarget.y - player.position.y};
         float dist = std::sqrt(toTarget.x*toTarget.x + toTarget.y*toTarget.y);
         if (dist > 10.0f) {
-            if (airborne) {
-                player.move({toTarget.x / dist, toTarget.y / dist}, dt);
-            } else {
-                movePlayerWithSlide({toTarget.x / dist, toTarget.y / dist}, dt);
-            }
+            if (airborne) player.move({toTarget.x / dist, toTarget.y / dist}, dt);
+            else          movePlayerWithSlide({toTarget.x / dist, toTarget.y / dist}, dt);
         } else {
             hasTarget = false;
         }
     }
 
-    // ── Right-click → melee attack (also triggered by bot) ───────────────────
-    if ((IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || botMeleeRequest) && !dialogOpen && meleeCooldown <= 0.0f) {
+    // ── Right-click → melee attack (blocked during build mode, dialogue, or RTS move) ───
+    if ((IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || botMeleeRequest) &&
+        !dialogOpen && !buildingSystem.buildModeActive && !producedThisClick && meleeCooldown <= 0.0f) {
         meleeCooldown = 0.35f;
         tutorial.onPlayerAttacked();
         bool hitAny = false;
         float comboMult = 1.0f + std::min(comboCount, 10) * 0.15f;
-        float dmg = player.getEffectiveDamage() * comboMult;
+        float baseDmg = player.getEffectiveDamage() * comboMult;
         for (auto& enemy : enemies) {
+            if (enemy.isDead()) continue;
             float dist = Vector2Distance(player.position, enemy.position);
             if (dist <= player.attackRange) {
+                bool isCrit = GetRandomValue(0, 99) < (int)(player.getCritChance() * 100.0f);
+                float dmg = isCrit ? baseDmg * 1.8f : baseDmg;
                 enemy.takeDamage(dmg);
+                float vamp = player.getVampirism();
+                if (vamp > 0.0f) player.heal(dmg * vamp);
 
-                // Knockback away from player
                 Vector2 kb = {enemy.position.x - player.position.x,
-                               enemy.position.y - player.position.y};
+                              enemy.position.y - player.position.y};
                 enemy.applyKnockback(kb, 220.0f);
 
                 particles.spawnBloodSparks(enemy.position, enemy.bodyColor, 10);
@@ -1662,11 +1754,10 @@ void Game::handleInput(float dt) {
                 hitAny = true;
                 comboCount++;
                 comboTimer = 2.5f;
-
-                // Floating damage number — bigger/gold for combos
-                Color col = comboCount >= 5 ? Color{255,220,0,255} :
+                Color col = isCrit ? Color{255,220,60,255} :
+                            comboCount >= 5 ? Color{255,220,0,255} :
                             player.isOverloaded() ? Color{255,200,0,255} : Color{255,80,80,255};
-                damageNumbers.push_back({enemy.position, dmg, col, 1.2f});
+                damageNumbers.push_back({enemy.position, dmg, col, isCrit ? 1.4f : 1.2f});
             }
         }
         if (hitAny) {
@@ -1704,35 +1795,39 @@ void Game::handleInput(float dt) {
         else           { aimDir = { 1.0f, 0.0f }; }
     }
 
-    // Skill 1 - Laser (piercing: fires 3 staggered beams; Perfurador adiciona mais)
+    // Combat skills 1-6 blocked during dialogue and build mode (where 1-8 pick buildings!)
+    if (!dialogOpen && !buildingSystem.buildModeActive) {
+    // Skill 1 - Laser
     if (input.isPressedOnce(Action::Skill1) && player.skills[0].isReady()) {
         player.useSkill(0, mouseWorld);
         tutorial.onSkillUsed();
         float dmg = player.getEffectiveDamage() + player.skills[0].damage;
-        projectiles.emplace_back(player.position, aimDir, dmg, 550.0f, 620.0f, Color{0,255,255,255});
+        float s0Range = player.skills[0].range > 10.0f ? player.skills[0].range : 550.0f;
+        projectiles.emplace_back(player.position, aimDir, dmg, s0Range, 620.0f, Color{0,255,255,255});
         int spread = 1 + SkillTree::statsFor(player.perkMask).laserBeams;
         float baseA = std::atan2(aimDir.y, aimDir.x);
         for (int k = 1; k <= spread; ++k) {
             for (int s : {-1, 1}) {
                 float a = baseA + s * 0.12f * (float)k;
                 Vector2 d = {std::cos(a), std::sin(a)};
-                projectiles.emplace_back(player.position, d, dmg * 0.6f, 550.0f, 560.0f,
+                projectiles.emplace_back(player.position, d, dmg * 0.6f, s0Range, 560.0f,
                                          Color{0,200,255,180});
             }
         }
         particles.spawnHit(player.position, Color{0,255,255,255}, 8);
         audio.playLaser();
-        triggerShake(2.2f, 0.10f);   // camera kick no cast
+        triggerShake(2.2f, 0.10f);
         camPunch = std::max(camPunch, 0.05f);
         if (playerSpeechTimer <= 0.3f) triggerPlayerSpeech("Laser ativo!", 1.5f);
     }
 
-    // Skill 2 - EMP Area (com empurrao de controle)
+    // Skill 2 - EMP Area
     if (input.isPressedOnce(Action::Skill2) && player.skills[1].isReady()) {
         player.useSkill(1, mouseWorld);
         tutorial.onSkillUsed();
         float empDmg = player.skills[1].damage * (player.isOverloaded() ? 1.5f : 1.0f);
         for (auto& enemy : enemies) {
+            if (enemy.isDead()) continue;
             if (Vector2Distance(player.position, enemy.position) <= player.skills[1].range) {
                 enemy.takeDamage(empDmg);
                 enemy.applyKnockback({enemy.position.x - player.position.x,
@@ -1742,7 +1837,7 @@ void Game::handleInput(float dt) {
         }
         particles.spawnExplosion(player.position, YELLOW, 25);
         audio.playEMP();
-        triggerShake(4.0f, 0.18f);   // onda de choque no EMP
+        triggerShake(4.0f, 0.18f);
         camPunch = std::max(camPunch, 0.06f);
         if (playerSpeechTimer <= 0.3f) triggerPlayerSpeech("EMP liberado!", 1.5f);
     }
@@ -1757,7 +1852,7 @@ void Game::handleInput(float dt) {
                                  Color{255,120,0,255}, true);
         audio.playLaser();
         if (playerSpeechTimer <= 0.3f) triggerPlayerSpeech("Granada de plasma!", 1.5f);
-        triggerShake(1.8f, 0.08f);   // arremesso sente peso
+        triggerShake(1.8f, 0.08f);
         camPunch = std::max(camPunch, 0.03f);
     }
 
@@ -1771,35 +1866,38 @@ void Game::handleInput(float dt) {
         if (playerSpeechTimer <= 0.3f) triggerPlayerSpeech("Sobrecarga ativada!", 2.0f);
     }
 
-    // Skill 5 - Barreira de Escudo (imune 4s)
+    // Skill 5 - Barreira de Escudo
     if (input.isPressedOnce(Action::Skill5) && player.skills[4].isReady()) {
         player.useSkill(4, mouseWorld);
         tutorial.onSkillUsed();
         player.shieldTimer = 4.0f;
         particles.spawnLevelUp(player.position);
+        audio.playShield();
         if (playerSpeechTimer <= 0.3f) triggerPlayerSpeech("Barreira de escudo!", 2.0f);
     }
 
-    // Skill 6 - Rajada (8 projetos em leque; Sistema Predador adiciona mais)
+    // Skill 6 - Rajada
     if (input.isPressedOnce(Action::Skill6) && player.skills[5].isReady()) {
         player.useSkill(5, mouseWorld);
         tutorial.onSkillUsed();
         float baseAngle = std::atan2(aimDir.y, aimDir.x);
         float spread = 0.22f;
         float dmg = player.skills[5].damage * (player.isOverloaded() ? 1.5f : 1.0f);
+        float s5Range = player.skills[5].range > 10.0f ? player.skills[5].range : 420.0f;
         int lo = -3 - SkillTree::statsFor(player.perkMask).burstProj;
         int hi =  4 + SkillTree::statsFor(player.perkMask).burstProj;
         for (int i = lo; i <= hi; ++i) {
             float angle = baseAngle + spread * (float)i;
             Vector2 d = {std::cos(angle), std::sin(angle)};
             Color col = (std::abs(i) <= 1) ? Color{0,255,100,255} : Color{0,200,80,200};
-            projectiles.emplace_back(player.position, d, dmg, 420.0f, 660.0f, col);
+            projectiles.emplace_back(player.position, d, dmg, s5Range, 660.0f, col);
         }
         particles.spawnHit(player.position, Color{0,255,100,255}, 6);
         audio.playLaser();
-        triggerShake(2.5f, 0.12f);   // camera kick na rajada
+        triggerShake(2.5f, 0.12f);
         camPunch = std::max(camPunch, 0.06f);
         if (playerSpeechTimer <= 0.3f) triggerPlayerSpeech("Rajada maxima!", 1.5f);
+    }
     }
 
     // Contextual dialogue — first enemy nearby
@@ -1891,13 +1989,13 @@ void Game::handleInput(float dt) {
     }
     if (IsKeyPressed(KEY_F5)) autoSave();
 
-    // Companion spawn keys
-    if (IsKeyPressed(KEY_F2)) { if (companions.empty()) spawnCompanion(CompanionType::MarcoVeil); }
-    if (IsKeyPressed(KEY_F3)) spawnCompanion(CompanionType::Steel);
-    if (IsKeyPressed(KEY_F4)) spawnCompanion(CompanionType::Rex);
+    // Companion spawn keys (capped at 4 active companions)
+    if (IsKeyPressed(KEY_F2) && companions.size() < 4) spawnCompanion(CompanionType::MarcoVeil);
+    if (IsKeyPressed(KEY_F3) && companions.size() < 4) spawnCompanion(CompanionType::Steel);
+    if (IsKeyPressed(KEY_F4) && companions.size() < 4) spawnCompanion(CompanionType::Rex);
 
-    // Poder de cura (estilo Diablo 3) — tecla Q: cura instantanea + regeneracao.
-    if (IsKeyPressed(KEY_Q)) {
+    // Poder de cura (estilo Diablo 3) — tecla Q (blocked in dialogue)
+    if (!dialogOpen && IsKeyPressed(KEY_Q)) {
         if (player.potionReady()) {
             player.usePotion();
             particles.spawnLevelUp(player.position);
@@ -1908,8 +2006,8 @@ void Game::handleInput(float dt) {
         }
     }
 
-    // Building system
-    if (IsKeyPressed(KEY_B)) buildingSystem.toggleBuildMode();
+    // Building system (blocked in dialogue)
+    if (!dialogOpen && IsKeyPressed(KEY_B)) buildingSystem.toggleBuildMode();
 
     // Tecla U — evoluir o predio mais proximo
     if (IsKeyPressed(KEY_U) && !buildingSystem.buildModeActive) {
@@ -1940,27 +2038,39 @@ void Game::handleInput(float dt) {
             buildingSystem.selectedType = menuCell;
             audio.playPickup();
         } else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && menuCell < 0) {
+            // Unified economy: read real material totals from player.inventory (and bot counter fallback)
+            int invMetal    = CraftingSystem::countMaterial(player.inventory, ItemType::MetalScrap);
+            int invCarapace = CraftingSystem::countMaterial(player.inventory, ItemType::AlienCarapace);
+            int availMetal    = std::max(materialMetal, invMetal);
+            int availCarapace = std::max(materialCarapace, invCarapace);
             int creditCost = 0, metalCost = 0, carapaceCost = 0;
-            bool ok = buildingSystem.tryPlace(mouseWorld, player.credits, materialMetal, materialCarapace,
+            bool ok = buildingSystem.tryPlace(mouseWorld, player.credits, availMetal, availCarapace,
                                               creditCost, metalCost, carapaceCost);
             if (ok) {
-                player.credits   -= creditCost;
-                materialMetal    -= metalCost;
-                materialCarapace -= carapaceCost;
+                player.credits -= creditCost;
+                auto consumeInv = [&](ItemType t, int n) {
+                    for (auto it = player.inventory.begin(); it != player.inventory.end() && n > 0; ) {
+                        if (it->type == t) { it = player.inventory.erase(it); --n; }
+                        else ++it;
+                    }
+                };
+                consumeInv(ItemType::MetalScrap, metalCost);
+                consumeInv(ItemType::AlienCarapace, carapaceCost);
+                materialMetal    = std::max(0, materialMetal - metalCost);
+                materialCarapace = std::max(0, materialCarapace - carapaceCost);
                 audio.playPickup();
                 triggerPlayerSpeech("Construido!", 1.2f);
             } else {
-                // Diz EXATAMENTE o que falta para conseguir construir
                 const BuildingCost& c = BuildingSystem::COSTS[buildingSystem.selectedType];
                 if (player.credits < c.credits) {
                     triggerPlayerSpeech(TextFormat("Faltam creditos: tem $%d, precisa $%d. Mate inimigos p/ ganhar.",
                                         player.credits, c.credits), 3.5f);
-                } else if (materialMetal < c.metalScrap) {
+                } else if (availMetal < c.metalScrap) {
                     triggerPlayerSpeech(TextFormat("Falta Sucata de Metal: tem %d, precisa %d. Derrote robos/mecas.",
-                                        materialMetal, c.metalScrap), 3.5f);
-                } else if (materialCarapace < c.alienCarapace) {
+                                        availMetal, c.metalScrap), 3.5f);
+                } else if (availCarapace < c.alienCarapace) {
                     triggerPlayerSpeech(TextFormat("Falta Carapaca Alien: tem %d, precisa %d. Derrote aliens.",
-                                        materialCarapace, c.alienCarapace), 3.5f);
+                                        availCarapace, c.alienCarapace), 3.5f);
                 } else {
                     triggerPlayerSpeech("Nao da pra construir aqui (local bloqueado).", 2.5f);
                 }

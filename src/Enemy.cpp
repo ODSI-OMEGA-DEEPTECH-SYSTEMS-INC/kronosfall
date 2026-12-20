@@ -308,6 +308,7 @@ void Enemy::setupByType() {
             speed = 40.0f; health = maxHealth = 400.0f;
             damage = 32.0f; radius = 28.0f; xpReward = 100;
             bodyColor = {120, 130, 140, 255}; attackRate = 1.8f;
+            armor = 14.0f;
             break;
         case EnemyType::GhostSniper:
             speed = 60.0f; health = maxHealth = 45.0f;
@@ -381,7 +382,6 @@ int Enemy::combatRole() const {
         case EnemyType::DarkMatter:
             return 2;
         // 3 = brutamonte com investida (charge/lunge)
-        case EnemyType::VoidColossus:
         case EnemyType::MoltenGolem:
         case EnemyType::IronGuard:
         case EnemyType::BloodBerserker:
@@ -391,6 +391,7 @@ int Enemy::combatRole() const {
         case EnemyType::NeuralParasite:
             return 3;
         // 4 = boss de facção (aproxima + barragem com fases)
+        case EnemyType::VoidColossus:
         case EnemyType::FrostWyrm:
         case EnemyType::InfernoHerald:
         case EnemyType::VolcanicTitan:
@@ -427,8 +428,6 @@ void Enemy::updateBossPatterns(float dt, Vector2 norm) {
     if (bossInvulnTimer > 0.0f) { bossInvulnTimer -= dt; if (bossInvulnTimer <= 0.0f) bossInvuln = false; }
     if (phaseFlash > 0.0f) phaseFlash -= dt;
 
-    float baseAngle = std::atan2(norm.y, norm.x);
-
     // Executando um padrão (sequência de tiros)?
     if (burstShots > 0) {
         burstTimer -= dt;
@@ -457,6 +456,8 @@ void Enemy::updateBossPatterns(float dt, Vector2 norm) {
             int phase = bossPhase;
             int maxPat = (phase >= 3) ? 4 : (phase == 2) ? 3 : 2;
             bossPattern = GetRandomValue(1, maxPat);
+            // Trava a direcao do telegraph no inicio para casar visual, bot e disparo
+            shootDirection = norm;
         }
     }
     if (bossAtkTimer > 0.0f) return;
@@ -466,7 +467,13 @@ void Enemy::updateBossPatterns(float dt, Vector2 norm) {
         int phase = bossPhase;
         int maxPat = (phase >= 3) ? 4 : (phase == 2) ? 3 : 2;
         bossPattern = GetRandomValue(1, maxPat);
+        shootDirection = norm;
     }
+
+    // Usa a direcao travada no inicio do telegraph (nao deriva para um angulo novo/obsoleto)
+    Vector2 lockedDir = (shootDirection.x == 0.0f && shootDirection.y == 0.0f) ? norm : shootDirection;
+    float baseAngle = std::atan2(lockedDir.y, lockedDir.x);
+    telegraphTimer = 0.0f;
 
     // Inicializa os parâmetros de disparos para o padrão selecionado
     int phase = bossPhase;
@@ -531,6 +538,7 @@ void Enemy::renderBossAura() const {
 void Enemy::update(float dt, Vector2 target) {
     wantsToShoot = false;
     shootCooldown -= dt;
+    if (attackCooldown > 0.0f) attackCooldown -= dt;
     if (hitFlashTimer > 0.0f) hitFlashTimer -= dt;
     if (telegraphTimer > 0.0f) telegraphTimer -= dt;
     if (lungeTimer    > 0.0f) lungeTimer    -= dt;
@@ -561,7 +569,7 @@ void Enemy::update(float dt, Vector2 target) {
     } else if (evolTier == 2 && aliveTimer >= 150.0f) {
         evolTier   = 3;
         maxHealth *= 2.0f; health = std::min(health * 2.0f, maxHealth);
-        damage    *= 1.5f; speed *= 1.2f; shootRate *= 1.4f;
+        damage    *= 1.5f; speed *= 1.2f; shootRate = std::max(0.25f, shootRate * 0.72f);
         auraColor  = {255, 140, 0, 230};
         evolveFlash = 0.8f; justEvolved = true;
     }
@@ -695,7 +703,6 @@ void Enemy::update(float dt, Vector2 target) {
                     position.y += (pd.y/pl) * speed * 0.4f * dt;
                     walkAnimTimer += dt * 6.0f;
                 }
-                attackCooldown -= dt;
                 break;
             }
 
@@ -745,16 +752,18 @@ void Enemy::update(float dt, Vector2 target) {
                     telegraphTimer = 0.4f;   // aviso visual
                     lungeTimer     = 0.72f;  // janela total (0.4 windup + ~0.32 dash)
                     lungeCooldown  = 4.0f;
+                    shootDirection = (len > 0.001f) ? norm : Vector2{1.0f, 0.0f}; // trava direcao do telegraph
                 }
                 if (lungeTimer > 0.0f) {
+                    Vector2 lungeDir = (shootDirection.x == 0.0f && shootDirection.y == 0.0f) ? norm : shootDirection;
                     if (telegraphTimer > 0.0f) {
                         // recua levemente preparando a investida (tensão)
-                        position.x -= norm.x * speed * 0.25f * dt;
-                        position.y -= norm.y * speed * 0.25f * dt;
+                        position.x -= lungeDir.x * speed * 0.25f * dt;
+                        position.y -= lungeDir.y * speed * 0.25f * dt;
                     } else {
-                        // DASH rápido na direção do player
-                        position.x += norm.x * speed * 3.0f * dt;
-                        position.y += norm.y * speed * 3.0f * dt;
+                        // DASH rápido na direção travada do telegraph
+                        position.x += lungeDir.x * speed * 3.0f * dt;
+                        position.y += lungeDir.y * speed * 3.0f * dt;
                     }
                 } else if (len > radius + 10.0f) {
                     position.x += norm.x * speed * dt;
@@ -811,7 +820,6 @@ void Enemy::update(float dt, Vector2 target) {
                     shootCooldown  = shootRate;
                 }
             }
-            attackCooldown -= dt;
             break;
         }
     }
@@ -832,7 +840,6 @@ void Enemy::updateMorphX(float dt, Vector2 target) {
         if (dir.x < -0.1f) facing = -1;
         walkAnimTimer += dt * 15.0f;
     }
-    attackCooldown -= dt;
 }
 
 void Enemy::updateKamikaze(float dt, Vector2 target) {
@@ -867,7 +874,7 @@ void Enemy::updateSniper(float dt, Vector2 target) {
         walkAnimTimer += dt * 8.0f;
         facing = (norm.x > 0.0f) ? -1 : 1;
     } else {
-        walkAnimTimer = 0.0f;
+        walkAnimTimer += dt * 3.0f;
         // Slight lateral drift
         float drift = std::sin(walkAnimTimer * 0.5f) * 30.0f * dt;
         position.x += (-norm.y) * drift;
@@ -1004,7 +1011,7 @@ void Enemy::markLootDropped() { droppedLoot = true; }
 
 bool Enemy::canAttackPlayer(Vector2 playerPos) const {
     if (type == EnemyType::HunterDrone || type == EnemyType::KronosSentry) return false;
-    if (type == EnemyType::Kamikaze) return false; // uses wantsToExplode
+    if (type == EnemyType::Kamikaze || type == EnemyType::Zergling) return false; // uses wantsToExplode
     if (type == EnemyType::Sniper)   return false; // ranged via wantsToShoot
     return Vector2Distance(position, playerPos) <= radius + 22.0f;
 }
@@ -1029,12 +1036,10 @@ void Enemy::updateZergling(float dt, Vector2 target) {
         facing = (dir.x >= 0) ? 1 : -1;
     }
     if (len <= radius + 15.0f) wantsToExplode = true;
-    if (hitFlashTimer > 0.0f) hitFlashTimer -= dt;
 }
 
 void Enemy::updateHydra(float dt, Vector2 target) {
     walkAnimTimer += dt * 4.0f;
-    if (hitFlashTimer > 0.0f) hitFlashTimer -= dt;
     Vector2 dir = {target.x - position.x, target.y - position.y};
     float dist = std::sqrt(dir.x*dir.x + dir.y*dir.y);
     if (dist > 0.001f) { dir.x /= dist; dir.y /= dist; }
@@ -1051,7 +1056,6 @@ void Enemy::updateHydra(float dt, Vector2 target) {
         position.x += (-dir.y) * strafeDir * speed * 0.7f * dt;
         position.y += ( dir.x) * strafeDir * speed * 0.7f * dt;
     }
-    shootCooldown -= dt;
     if (shootCooldown <= 0.0f && dist <= shootRange) {
         shootCooldown  = shootRate;
         wantsToShoot   = true;
@@ -1063,7 +1067,6 @@ void Enemy::updateHydra(float dt, Vector2 target) {
 
 void Enemy::updateBroodmother(float dt, Vector2 target) {
     walkAnimTimer += dt * 3.0f;
-    if (hitFlashTimer > 0.0f) hitFlashTimer -= dt;
     if (bossPhase == 1 && health < maxHealth * 0.5f) {
         bossPhase = 2;
         speed    *= 1.3f;
@@ -1092,12 +1095,12 @@ void Enemy::renderAlienBoss() const {
     if (!g_voxelCapture)   // sombra 2D fora da voxelizacao (viraria pedestal sob os pes)
         DrawEllipse((int)px, (int)(py + radius * 0.75f), radius * 1.3f, radius * 0.36f, ColorAlpha(BLACK,0.45f));
 
-    if (bossPhase == 2) {
+    if (bossPhase >= 2) {
         float rage = 0.5f + 0.5f * pulse;
         DrawCircleV(position, radius + 55.0f, ColorAlpha(purpleGlow, 0.06f + rage*0.06f));
         DrawCircleV(position, radius + 35.0f, ColorAlpha(acidGreen,  0.10f + rage*0.08f));
         DrawCircleLines((int)px,(int)py, radius+50.0f+rage*6.0f, ColorAlpha(purpleGlow, 0.4f+rage*0.4f));
-        const char* p2tag = "!FASE 2!";
+        const char* p2tag = (bossPhase >= 3) ? "!FASE 3!" : "!FASE 2!";
         int p2w = MeasureText(p2tag,11);
         DrawText(p2tag,(int)(px-p2w/2),(int)(py-radius-55),11, ColorAlpha(purpleGlow,0.7f+rage*0.3f));
     } else {
@@ -1127,7 +1130,7 @@ void Enemy::renderAlienBoss() const {
         DrawCircleV({px+22,ry},3.0f,ColorAlpha(boneWhite,0.4f));
     }
 
-    if (bossPhase == 2) {
+    if (bossPhase >= 2) {
         float coreSize = 8.0f + pulse*4.0f;
         DrawGlowCircle({px,py}, coreSize, purpleGlow, coreSize - 1.0f);
         DrawCircleV({px,py},4.0f,{255,255,255,255});
@@ -1149,7 +1152,7 @@ void Enemy::renderAlienBoss() const {
     DrawLineEx({px+18,py+8},{px+35,py+20-tentSwing},4.0f,{40,130,0,255});
     DrawLineEx({px+35,py+20-tentSwing},{px+45,py+35-tentSwing},3.0f,{60,180,0,255});
 
-    if (bossPhase == 2) {
+    if (bossPhase >= 2) {
         float t2 = pulse * 8.0f;
         DrawLineEx({px-10,py-16},{px-28,py-36+t2},3.0f,ColorAlpha(purpleGlow,0.7f));
         DrawLineEx({px+10,py-16},{px+28,py-36-t2},3.0f,ColorAlpha(purpleGlow,0.7f));
@@ -1162,7 +1165,7 @@ void Enemy::renderAlienBoss() const {
     DrawTriangle({px,headY-22},{px-9,headY-8},{px+9,headY-8},{50,140,10,255});
     for (int i = -2; i <= 2; ++i)
         DrawLineEx({px+i*5.0f,headY-16},{px+i*5.0f,headY-6},1.5f,ColorAlpha(boneWhite,0.3f));
-    Color eyeCol = (bossPhase==2) ? purpleGlow : Color{200,255,0,255};
+    Color eyeCol = (bossPhase>=2) ? purpleGlow : Color{200,255,0,255};
     DrawGlowCircle({px-8,headY-2},6.0f,eyeCol,5.0f);
     DrawGlowCircle({px+8,headY-2},6.0f,eyeCol,5.0f);
     DrawCircleV({px-8,headY-2},3.0f,WHITE);
@@ -1186,7 +1189,6 @@ void Enemy::renderAlienBoss() const {
 
 void Enemy::updateAlienBoss(float dt, Vector2 target) {
     walkAnimTimer += dt * 3.0f;
-    if (hitFlashTimer > 0.0f) hitFlashTimer -= dt;
     if (bossPhase == 1 && health < maxHealth * 0.45f) {
         bossPhase = 2;
         speed    *= 1.4f;
@@ -1199,7 +1201,6 @@ void Enemy::updateAlienBoss(float dt, Vector2 target) {
     facing = (dir.x >= 0) ? 1 : -1;
     if (dist > radius + 20.0f)
         { position.x += dir.x*speed*dt; position.y += dir.y*speed*dt; }
-    shootCooldown -= dt;
     if (shootCooldown <= 0.0f && dist <= shootRange) {
         shootCooldown  = shootRate;
         wantsToShoot   = true;
@@ -1211,7 +1212,6 @@ void Enemy::updateAlienBoss(float dt, Vector2 target) {
 
 void Enemy::updateOrcCibernetico(float dt, Vector2 target) {
     walkAnimTimer += dt * 5.0f;
-    if (hitFlashTimer > 0.0f) hitFlashTimer -= dt;
 
     Vector2 dir = {target.x - position.x, target.y - position.y};
     float dist = std::sqrt(dir.x*dir.x + dir.y*dir.y);
@@ -1238,13 +1238,10 @@ void Enemy::updateOrcCibernetico(float dt, Vector2 target) {
         position.y += dir.y * speed * dt;
     }
 
-    attackCooldown -= dt;
-
 }
 
 void Enemy::updatePaladinCorrompido(float dt, Vector2 target) {
     walkAnimTimer += dt * 3.5f;
-    if (hitFlashTimer > 0.0f) hitFlashTimer -= dt;
 
     Vector2 dir = {target.x - position.x, target.y - position.y};
     float dist = std::sqrt(dir.x*dir.x + dir.y*dir.y);
@@ -1273,7 +1270,6 @@ void Enemy::updatePaladinCorrompido(float dt, Vector2 target) {
     }
 
     // Projectile attack
-    shootCooldown -= dt;
     if (shootCooldown <= 0.0f && dist <= shootRange) {
         shootCooldown  = shootRate;
         wantsToShoot   = true;
@@ -1286,14 +1282,6 @@ void Enemy::updatePaladinCorrompido(float dt, Vector2 target) {
 
 void Enemy::updateUndeadEnforcer(float dt, Vector2 target) {
     walkAnimTimer += dt * 10.0f;
-    if (hitFlashTimer > 0.0f) hitFlashTimer -= dt;
-
-    // Resurrection check: triggers when health hits 0 for the first time
-    if (!hasRevived && health <= 0.0f) {
-        hasRevived = true;
-        health     = maxHealth * 0.30f;
-        hitFlashTimer = 0.4f; // flash to signal revive
-    }
 
     Vector2 dir = {target.x - position.x, target.y - position.y};
     float dist = std::sqrt(dir.x*dir.x + dir.y*dir.y);
@@ -1305,8 +1293,6 @@ void Enemy::updateUndeadEnforcer(float dt, Vector2 target) {
         position.x += dir.x * speed * dt;
         position.y += dir.y * speed * dt;
     }
-
-    attackCooldown -= dt;
 
 }
 
@@ -1337,7 +1323,6 @@ void Enemy::updateGhost(float dt, Vector2 target) {
 
     // GhostElite ranged attack
     if (type == EnemyType::GhostElite) {
-        shootCooldown -= dt;
         if (shootCooldown <= 0.0f && dist <= shootRange) {
             shootCooldown  = shootRate;
             wantsToShoot   = true;
@@ -1369,7 +1354,7 @@ void Enemy::updateZombieRager(float dt, Vector2 target) {
 
     if (!hasRaged && dist < 200.0f) {
         hasRaged  = true;
-        speed     = 190.0f;
+        speed    *= 2.0f;
         damage   *= 1.5f;
         bodyColor = {200, 20, 20, 255};
     }
@@ -1413,7 +1398,6 @@ void Enemy::updateZombieLord(float dt, Vector2 target) {
     }
 
     // Ranged acid shot
-    shootCooldown -= dt;
     if (shootCooldown <= 0.0f && dist <= shootRange) {
         shootCooldown   = shootRate;
         wantsToShoot    = true;
@@ -1445,8 +1429,8 @@ void Enemy::updatePoltergeistBoss(float dt, Vector2 target) {
         position.y = target.y + std::sin(ang) * r;
     }
 
-    // Blink visible/invisible in phase 2
-    if (bossPhase == 2) {
+    // Blink visible/invisible in phase 2+
+    if (bossPhase >= 2) {
         phaseTimer += dt;
         isInvisible = std::fmod(phaseTimer, 2.0f) < 1.0f;
     }
@@ -1456,7 +1440,6 @@ void Enemy::updatePoltergeistBoss(float dt, Vector2 target) {
         position.y += dir.y * speed * dt;
     }
 
-    shootCooldown -= dt;
     if (shootCooldown <= 0.0f && dist <= shootRange) {
         shootCooldown  = shootRate;
         wantsToShoot   = true;
@@ -1492,7 +1475,6 @@ void Enemy::updateBansheeHowler(float dt, Vector2 target) {
         position.y -= dir.y * speed * dt;
     }
 
-    shootCooldown -= dt;
     if (shootCooldown <= 0.0f && dist <= shootRange) {
         shootCooldown  = shootRate;
         wantsToShoot   = true;

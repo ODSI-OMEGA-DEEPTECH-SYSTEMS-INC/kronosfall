@@ -161,7 +161,7 @@ void Game::drawUI() const {
     // ── PAINEL DE CONTROLES (lado esquerdo) — visivel quando o bot esta off ────
     if (!botController.active && !showLevelUpScreen && !showEvolutionScreen &&
         !shopSystem.open && !craftingSystem.open) {
-        int cx = 8, cy = 300, cw = 188;
+        int cx = 8, cy = openWorldMode ? 128 : 56, cw = 188;
         struct Ctl { const char* key; const char* label; Color col; };
         static const Ctl ctls[] = {
             {"Q",      "Cura (pocao + regen)",   {0,255,120,255}},
@@ -210,6 +210,9 @@ void Game::drawUI() const {
         drawMinimap();
     }
 
+    // ── Combat & system overlays (flashes, boss bar, tutorial, achievements) ───
+    drawCombatOverlays();
+
     // ── Zone transition text ──────────────────────────────────────────────────
     drawZoneInfo();
 
@@ -219,15 +222,15 @@ void Game::drawUI() const {
     }
 
     // ── Level Up announcement (banner compacto, LONG DO banner de zona/fase) ──
-    // Antes era 420x70 centrado em -100 (colhia sobre o nome da fase em -40).
-    // Novo: pill compacto, menor fonte, encostado no topo sob a barra de HUD.
+    // Positioned below the Safe Zone pill when active so they never overlap.
     if (player.leveledUp) {
         float a = std::min(player.levelUpTimer / 2.5f, 1.0f);
         char lvl[48]; snprintf(lvl, sizeof(lvl), "NIVEL %d ALCANCADO!", player.level);
         int fw = MeasureText(lvl, 20);
         int fw2 = player.lastPassive.empty() ? 0 : MeasureText(player.lastPassive.c_str(), 12);
         int bw = std::max(fw, fw2) + 36, bh = player.lastPassive.empty() ? 40 : 52;
-        int bx = screenWidth/2 - bw/2, by = 30;
+        int bx = screenWidth/2 - bw/2;
+        int by = (openWorldMode && inSafeZone(player.position)) ? 62 : 30;
         DrawPanel(bx, by, bw, bh, C_gold, 0.94f);
         DrawText(lvl, bx + bw/2 - fw/2, by + (player.lastPassive.empty() ? 11 : 6), 20,
                  ColorAlpha(C_gold, a));
@@ -631,26 +634,45 @@ void Game::drawQuestHUD() const {
 }
 
 void Game::drawQuestLog() const {
-    int x = 340, y = 160;
-    int rows = (int)quests.size();
-    DrawPanel(x - 10, y - 10, 380, 40 + rows * 55, {255,200,0,255}, 0.90f);
-    DrawRectangle(x - 10, y - 10, 3, 40 + rows * 55, ColorAlpha({255,200,0,255}, 0.85f));
-    DrawText("DIARIO DE MISSOES (J):", x, y, 18, {255,215,40,255});
+    const int x = 340, y = 120, w = 580, rowH = 58, visibleRows = 6;
+    const int totalRows = (int)quests.size();
+    const int maxScroll = std::max(0, totalRows - visibleRows);
+    const int scroll = std::max(0, std::min(questLogScroll, maxScroll));
+    const int panelH = 44 + visibleRows * rowH + 22;
 
-    int dy = 30;
-    for (const auto& q : quests) {
+    DrawPanel(x - 10, y - 10, w, panelH, {255,200,0,255}, 0.92f);
+    DrawRectangle(x - 10, y - 10, 3, panelH, ColorAlpha({255,200,0,255}, 0.85f));
+    DrawText("DIARIO DE MISSOES [J]:", x, y, 18, {255,215,40,255});
+    if (totalRows > visibleRows) {
+        DrawText(TextFormat("%d-%d / %d  [Scroll/Setas]",
+                 scroll + 1, std::min(totalRows, scroll + visibleRows), totalRows),
+                 x + w - 210, y + 4, 12, ColorAlpha(WHITE, 0.7f));
+    }
+
+    const int listY = y + 28;
+    const int listH = visibleRows * rowH;
+    BeginScissorMode(x - 4, listY, w - 12, listH);
+    int dy = 0;
+    for (int i = scroll; i < totalRows && i < scroll + visibleRows; ++i) {
+        const auto& q = quests[i];
         Color col = q.completed ? GREEN : (q.active ? YELLOW : DARKGRAY);
         const char* status = q.completed ? "[CONCLUIDA]" : "[ATIVA]";
-        DrawText(TextFormat("%s %s", status, q.title.c_str()), x, y + dy, 15, col);
-        DrawText(TextFormat("  %s  %s", q.description.c_str(), q.getProgressText().c_str()),
-                 x, y + dy + 18, 13, WHITE);
+        DrawText(TextFormat("%s %s", status, q.title.c_str()), x, listY + dy, 15, col);
+        std::string prog = q.getProgressText();
+        DrawText(TextFormat("  %s  %s", q.description.c_str(), prog.c_str()),
+                 x, listY + dy + 18, 13, WHITE);
         if (!q.rewardEquip.isEmpty()) {
             DrawText(TextFormat("  Recomp: %s +%dHP +%dXP",
                      q.rewardEquip.name.c_str(), (int)q.rewardHP, q.rewardXP),
-                     x, y + dy + 34, 12, q.rewardEquip.color);
+                     x, listY + dy + 35, 12, q.rewardEquip.color);
+        } else {
+            DrawText(TextFormat("  Recomp: +%dHP +%dXP", (int)q.rewardHP, q.rewardXP),
+                     x, listY + dy + 35, 12, ColorAlpha({0,220,100,255}, 0.85f));
         }
-        dy += 55;
+        dy += rowH;
     }
+    EndScissorMode();
+    DrawText("[J/ESC] Fechar", x, listY + listH + 4, 11, ColorAlpha(WHITE, 0.6f));
 }
 
 void Game::drawMinimap() const {
@@ -696,6 +718,7 @@ void Game::drawMinimap() const {
 
     // Clipping region background
     DrawRectangle(mapX, mapY, mapW, mapH, ColorAlpha({5,10,20,255}, 0.9f));
+    BeginScissorMode(mapX, mapY, mapW, mapH);
 
     // Em mundo aberto: realce da área jogável = o disco da FASE ATUAL no centro
     // do radar, com a zona segura marcada por dentro.
@@ -815,6 +838,7 @@ void Game::drawMinimap() const {
         DrawCircle(ppx, ppy, 5, GREEN);
         DrawCircleLines(ppx, ppy, 8, ColorAlpha(GREEN, 0.4f));
     }
+    EndScissorMode();
 
     DrawRectangleLines(mapX, mapY, mapW, mapH, ColorAlpha({0,235,255,255}, 0.4f));
     {
@@ -828,11 +852,17 @@ void Game::drawMinimap() const {
         DrawLine(mapX+mapW, mapY+mapH-4, mapX+mapW, mapY+mapH-8, ct);
         DrawLine(mapX+mapW-4, mapY+mapH, mapX+mapW, mapY+mapH, ct);
     }
+}
 
-    // ── Screen-edge indicators for off-screen enemies ──────────────────────
+void Game::drawCombatOverlays() const {
+    bool anyOverlay = showLevelUpScreen || showEvolutionScreen ||
+                      shopSystem.open   || craftingSystem.open;
     float margin = 28.0f;
     float sw = (float)screenWidth;
     float sh = (float)screenHeight;
+
+    if (!anyOverlay) {
+        // ── Screen-edge indicators for off-screen enemies ──────────────────────
     for (const auto& enemy : enemies) {
         // Convert world pos to screen space
         Vector2 screenPos = GetWorldToScreen2D(enemy.position, camera);
@@ -948,7 +978,7 @@ void Game::drawMinimap() const {
     //    inimigo grudado pela assistência, o cursor fica vermelho, um anel de
     //    lock pulsa sobre o alvo e uma linha fina liga um ao outro.
     {
-        Vector2 ms = GetMousePosition();
+        Vector2 ms = virtualizeMousePos(GetMousePosition());
         float t3 = (float)GetTime();
         bool locked = (hudAimLock.x >= 0.0f);
         Color rcl = locked ? Color{255, 90, 70, 255} : Color{0,235,255,255};
@@ -977,6 +1007,7 @@ void Game::drawMinimap() const {
             }
         }
     }
+    } // end if (!anyOverlay)
     const Enemy* boss = nullptr;
     for (const auto& e : enemies) {
         if ((e.isBoss() || e.isFinalBoss) && !e.isDead()) { boss = &e; break; }

@@ -57,6 +57,7 @@ private:
     float   sampleTimer   = 0.0f;
     Vector2 lastPlayerPos = { 0.0f, 0.0f };
     float   moveAccum     = 0.0f;   // distancia percorrida na janela
+    float   dmgAccum      = 0.0f;   // dano sofrido acumulado na janela atual
     int     lastKills     = 0;
     float   lastHP        = -1.0f;
     float   windowTimer   = 0.0f;

@@ -1,5 +1,6 @@
 #pragma once
 #include <raylib.h>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -18,18 +19,30 @@ struct Achievement {
 
 class AchievementSystem {
 public:
+    struct PopupEntry {
+        std::string text;
+        Color       color    = {255, 200, 0, 255};
+        float       duration = 4.0f;
+    };
+
     std::vector<Achievement> achievements;
-    std::string              popupText;
-    float                    popupTimer  = 0.0f;
-    Color                    popupColor  = {255, 200, 0, 255};
-    class Player*            playerPtr   = nullptr;
-    class AudioManager*      audioPtr    = nullptr;
+    std::deque<PopupEntry>   popupQueue;
+    float                    popupTimer       = 0.0f;
+    int                      visitedZonesMask = 0;
+    class Player*            playerPtr        = nullptr;
+    class AudioManager*      audioPtr         = nullptr;
 
     void init();
     void update(float dt);
     void checkProgress(const std::string& id, int value);
     void unlock(const std::string& id);
     void renderPopup(int screenW, int screenH) const;
+
+    // Persistence helpers (SaveManager V8)
+    std::vector<std::string> getUnlockedIds() const;
+    void restoreUnlockedIds(const std::vector<std::string>& ids);
+    int  getVisitedZonesMask() const { return visitedZonesMask; }
+    void setVisitedZonesMask(int mask);
 
     // Progress reporters called from Game
     void onKill(int totalKills);
@@ -45,4 +58,5 @@ public:
 
 private:
     Achievement* findById(const std::string& id);
+    static int   countBits(int mask);
 };

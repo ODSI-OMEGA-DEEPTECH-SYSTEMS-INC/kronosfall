@@ -2,6 +2,9 @@
 #include "SpriteGen.h"
 #include "SpriteExtrude.h"
 #include "SkillTree.h"
+#include "SteamIntegration.h"
+#include <algorithm>
+#include <cmath>
 // true SOMENTE durante a captura de sprite para voxelização (Game::ensureVoxel →
 // SpriteExtrude::CaptureToImage): as entidades suprimem sombras/textos 2D para não
 // virarem "pedestal" na malha voxel. Não seleciona pipeline de render.
@@ -13,34 +16,6 @@ bool g_voxelCapture = false;
 // inferno. Aqui cada bioma tem seu proprio conjunto de tipos de estrutura.
 //   0 casa   1 celeiro  7 castelo/predio  8 silo
 //  14 cripta 15 bunker  16 espira infernal 17 monolito 18 cabana 19 torre
-
-// Tinta das construcoes por bioma: o mesmo modelo lido como pedra clara em LA e
-// como pedra queimada no inferno ja muda a leitura da cidade inteira.
-static Color structureTintFor(ZoneID z) {
-    switch (z) {
-        case ZoneID::Cemetery:       return { 150, 158, 172, 255 };
-        case ZoneID::DarkForest:     return { 148, 156, 132, 255 };
-        case ZoneID::CursedFarm:     return { 198, 176, 132, 255 };
-        case ZoneID::Bunker:         return { 138, 150, 140, 255 };
-        case ZoneID::Catacombs:      return { 152, 140, 126, 255 };
-        case ZoneID::AbandonedManor: return { 158, 140, 162, 255 };
-        case ZoneID::KronosForge:    return { 186, 142, 110, 255 };
-        case ZoneID::InfernoZone:    return { 150,  96,  80, 255 };
-        case ZoneID::KronosNexus:    return { 130, 168, 196, 255 };
-        case ZoneID::GhostCity:      return { 160, 168, 180, 255 };
-        case ZoneID::LARuins:
-        default:                     return { 255, 255, 255, 255 };
-    }
-}
-
-// Zonas onde os modelos MEDIEVAIS (castle.obj / house.obj) sao coerentes: areas
-// rurais/goticas. Nas zonas urbanas e sci-fi (LA, cidade fantasma, bunker, forja,
-// nexus...) o castelo de torres e a casa de telha quebram a direcao de arte —
-// there the BuildingSystem draws modern structures with primitives (audit P1).
-static bool isMedievalZone(ZoneID z) {
-    return z == ZoneID::CursedFarm || z == ZoneID::DarkForest ||
-           z == ZoneID::Cemetery  || z == ZoneID::AbandonedManor;
-}
 
 // ── ESCALA DO MUNDO ──────────────────────────────────────────────────────────
 // Tudo ancorado no heroi: ~28 unidades de altura = 1,75 m, entao 1 metro ~ 16u.
@@ -64,63 +39,6 @@ static constexpr float FIT_CAR      =  68.0f;   // carro ~4,2 m de comprimento
 #include <thread>
 #include <string>
 #include <filesystem>
-
-static void DrawCubeTexture(Texture2D texture, Vector3 position, float width, float height, float length, Color color)
-{
-    float x = position.x;
-    float y = position.y;
-    float z = position.z;
-
-    rlSetTexture(texture.id);
-
-    rlBegin(RL_QUADS);
-        rlColor4ub(color.r, color.g, color.b, color.a);
-
-        // Front Face
-        rlNormal3f(0.0f, 0.0f, 1.0f);
-        rlTexCoord2f(0.0f, 1.0f); rlVertex3f(x - width/2, y - height/2, z + length/2);
-        rlTexCoord2f(1.0f, 1.0f); rlVertex3f(x + width/2, y - height/2, z + length/2);
-        rlTexCoord2f(1.0f, 0.0f); rlVertex3f(x + width/2, y + height/2, z + length/2);
-        rlTexCoord2f(0.0f, 0.0f); rlVertex3f(x - width/2, y + height/2, z + length/2);
-
-        // Back Face
-        rlNormal3f(0.0f, 0.0f, -1.0f);
-        rlTexCoord2f(1.0f, 1.0f); rlVertex3f(x - width/2, y - height/2, z - length/2);
-        rlTexCoord2f(1.0f, 0.0f); rlVertex3f(x - width/2, y + height/2, z - length/2);
-        rlTexCoord2f(0.0f, 0.0f); rlVertex3f(x + width/2, y + height/2, z - length/2);
-        rlTexCoord2f(0.0f, 1.0f); rlVertex3f(x + width/2, y - height/2, z - length/2);
-
-        // Top Face
-        rlNormal3f(0.0f, 1.0f, 0.0f);
-        rlTexCoord2f(0.0f, 1.0f); rlVertex3f(x - width/2, y + height/2, z - length/2);
-        rlTexCoord2f(0.0f, 0.0f); rlVertex3f(x - width/2, y + height/2, z + length/2);
-        rlTexCoord2f(1.0f, 0.0f); rlVertex3f(x + width/2, y + height/2, z + length/2);
-        rlTexCoord2f(1.0f, 1.0f); rlVertex3f(x + width/2, y + height/2, z - length/2);
-
-        // Bottom Face
-        rlNormal3f(0.0f, -1.0f, 0.0f);
-        rlTexCoord2f(1.0f, 1.0f); rlVertex3f(x - width/2, y - height/2, z - length/2);
-        rlTexCoord2f(0.0f, 1.0f); rlVertex3f(x + width/2, y - height/2, z - length/2);
-        rlTexCoord2f(0.0f, 0.0f); rlVertex3f(x + width/2, y - height/2, z + length/2);
-        rlTexCoord2f(1.0f, 0.0f); rlVertex3f(x - width/2, y - height/2, z + length/2);
-
-        // Right face
-        rlNormal3f(1.0f, 0.0f, 0.0f);
-        rlTexCoord2f(1.0f, 1.0f); rlVertex3f(x + width/2, y - height/2, z - length/2);
-        rlTexCoord2f(1.0f, 0.0f); rlVertex3f(x + width/2, y + height/2, z - length/2);
-        rlTexCoord2f(0.0f, 0.0f); rlVertex3f(x + width/2, y + height/2, z + length/2);
-        rlTexCoord2f(0.0f, 1.0f); rlVertex3f(x + width/2, y - height/2, z + length/2);
-
-        // Left Face
-        rlNormal3f(-1.0f, 0.0f, 0.0f);
-        rlTexCoord2f(0.0f, 1.0f); rlVertex3f(x - width/2, y - height/2, z - length/2);
-        rlTexCoord2f(1.0f, 1.0f); rlVertex3f(x - width/2, y - height/2, z + length/2);
-        rlTexCoord2f(1.0f, 0.0f); rlVertex3f(x - width/2, y + height/2, z + length/2);
-        rlTexCoord2f(0.0f, 0.0f); rlVertex3f(x - width/2, y + height/2, z - length/2);
-    rlEnd();
-
-    rlSetTexture(rlGetTextureIdDefault());   // P0: religa branca p/ não vazar textura nas primitivas
-}
 
 // ─── Constructor / Destructor ────────────────────────────────────────────────
 
@@ -180,36 +98,25 @@ Game::Game(bool headless_, int startPhaseOverride_) {
     SpriteBank::get().init();   // gera os sprites pixel-art (precisa de contexto GL)
 
     // Carrega modelos 3D para graficos reais
-    if (FileExists("resources/models/house.obj")) {
-        m_houseModel = GfxModel(LoadModel("resources/models/house.obj"));
-        m_houseTex = GfxTexture(LoadTexture("resources/models/house_diffuse.png"));
-        m_houseModel.get().materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = m_houseTex.get();
-    }
-    if (FileExists("resources/models/turret.obj")) {
-        m_turretModel = GfxModel(LoadModel("resources/models/turret.obj"));
-        m_turretTex = GfxTexture(LoadTexture("resources/models/turret_diffuse.png"));
-        m_turretModel.get().materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = m_turretTex.get();
-    }
-    if (FileExists("resources/models/barracks.obj")) {
-        m_barracksModel = GfxModel(LoadModel("resources/models/barracks.obj"));
-        m_barracksTex = GfxTexture(LoadTexture("resources/models/barracks_diffuse.png"));
-        m_barracksModel.get().materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = m_barracksTex.get();
-    }
-    if (FileExists("resources/models/castle.obj")) {
-        m_castleModel = GfxModel(LoadModel("resources/models/castle.obj"));
-        m_castleTex = GfxTexture(LoadTexture("resources/models/castle_diffuse.png"));
-        m_castleModel.get().materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = m_castleTex.get();
-    }
-    if (FileExists("resources/models/market.obj")) {
-        m_marketModel = GfxModel(LoadModel("resources/models/market.obj"));
-        m_marketTex = GfxTexture(LoadTexture("resources/models/market_diffuse.png"));
-        m_marketModel.get().materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = m_marketTex.get();
-    }
-    if (FileExists("resources/models/well.obj")) {
-        m_wellModel = GfxModel(LoadModel("resources/models/well.obj"));
-        m_wellTex = GfxTexture(LoadTexture("resources/models/well_diffuse.png"));
-        m_wellModel.get().materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = m_wellTex.get();
-    }
+    auto loadObjModel = [](const char* objPath, const char* texPath, GfxModel& mod, GfxTexture& tex) {
+        if (!FileExists(objPath)) return;
+        mod = GfxModel(LoadModel(objPath));
+        if (!mod.valid() || mod.get().materialCount <= 0) return;
+        if (FileExists(texPath)) {
+            tex = GfxTexture(LoadTexture(texPath));
+            Texture2D prev = mod.get().materials[0].maps[MATERIAL_MAP_DIFFUSE].texture;
+            if (prev.id != 0 && prev.id != rlGetTextureIdDefault() && prev.id != tex.get().id) {
+                UnloadTexture(prev);
+            }
+            mod.get().materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = tex.get();
+        }
+    };
+    loadObjModel("resources/models/house.obj",    "resources/models/house_diffuse.png",    m_houseModel,    m_houseTex);
+    loadObjModel("resources/models/turret.obj",   "resources/models/turret_diffuse.png",   m_turretModel,   m_turretTex);
+    loadObjModel("resources/models/barracks.obj", "resources/models/barracks_diffuse.png", m_barracksModel, m_barracksTex);
+    loadObjModel("resources/models/castle.obj",   "resources/models/castle_diffuse.png",   m_castleModel,   m_castleTex);
+    loadObjModel("resources/models/market.obj",   "resources/models/market_diffuse.png",   m_marketModel,   m_marketTex);
+    loadObjModel("resources/models/well.obj",     "resources/models/well_diffuse.png",     m_wellModel,     m_wellTex);
     if (FileExists("resources/models/old_car_new.glb")) {
         m_carModel = GfxModel(LoadModel("resources/models/old_car_new.glb"));
     }
@@ -236,40 +143,38 @@ Game::Game(bool headless_, int startPhaseOverride_) {
     m_modelsLoaded = true;
     }   // fim do bloco grafico — headless nao cria janela/GL/models/texturas
 
-    audio.init();
+    if (!headless) {
+        audio.init();
+        SteamIntegration::init();
+    }
+    input.load();
     loadPhaseDefs();   // campanha vem de content/phases.txt (editavel sem recompilar)
     buildQuests();
     buildNPCs();
     craftingSystem.buildRecipes();
     achievements.init();
+    achievements.playerPtr = &player;
+    achievements.audioPtr  = &audio;
 
-    // Open world — mundo aberto CENTRADO NA BASE. A fase precisa estar definida
-    // ANTES das regioes: setupWorldRegions deriva a grid do owPhaseRadius e do
-    // bioma (currentZone) da fase. Com o raio no default (3000) as regioes
-    // nasciam menores que a barreira e o anel externo era populado por chunks
-    // com outra densidade — a borda da primeira fase lia diferente do resto.
+    // Open world centered at (12288, 12288) so every phase radius (up to 7800u + 340u)
+    // stays strictly inside [0, 24576) with full tilemap collision on all 4 sides.
     int startPhase = (startPhaseOverride >= 0) ? startPhaseOverride : 0;
     const PhaseDef& p0 = phaseDef(startPhase);
     owPhase = startPhase; owPhaseKills = 0; owKillsAtStart = 0;
     owPhaseGoal = p0.goal; owPhaseRadius = p0.radius;
     owBossPhase = p0.boss; owBossDown = false; owPortalOpen = false;
     openWorldMode = true;
+    currentZone   = p0.zone;
+    currentRegion = p0.zone;
+    Vector2 wc    = worldCenter();
+    safeZoneCenter = wc;
+    player.position = wc;
     tilemap.generateOpenWorld();
+    tilemap.currentZone = p0.zone;
     setupWorldRegions();
-
-    // Player starts in center of first region (LARuins) = ZONA SEGURA
-    // (definido ANTES de buildOpenWorldScenery: o cenario usa safeZoneCenter e
-    //  owPhaseRadius para limitar o mundo da fase — com o centro velho a
-    //  construcao saia errada e era refeita depois, dobrando o trabalho)
-    float cx = (float)(Tilemap::OW_ZONE_W * Tilemap::tileSize) / 2.0f;
-    float cy = (float)(Tilemap::OW_ZONE_H * Tilemap::tileSize) / 2.0f;
-    player.position  = {cx, cy};
-    safeZoneCenter   = {cx, cy};   // refugio fica no centro da regiao inicial
-    {   // fase 1 tambem sai da tabela (antes os valores viviam so no codigo)
-        currentZone   = p0.zone;
-        currentRegion = p0.zone;
-    }
     buildOpenWorldScenery();
+    setupZoneNPCs(p0.zone);
+    activateZoneEnvironment(p0.zone);
 
     camera.offset   = {screenWidth / 2.0f, screenHeight / 2.0f};
     camera.target   = player.position;
@@ -284,17 +189,58 @@ Game::Game(bool headless_, int startPhaseOverride_) {
         background.generate(currentZone, tilemap.width, tilemap.height, Tilemap::tileSize);
 }
 
+Vector2 Game::worldCenter() {
+    return { (float)(Tilemap::OW_COLS * Tilemap::OW_ZONE_W * Tilemap::tileSize) * 0.5f,
+             (float)(Tilemap::OW_ROWS * Tilemap::OW_ZONE_H * Tilemap::tileSize) * 0.5f };
+}
+
 Game::~Game() {
-    if (headless) {
-        audio.shutdown();   // sem contexto GL: nao ha GPU/texturas/modelos para liberar
-        return;
+    // Join all screenshot worker threads before tearing down runtime state.
+    for (auto& th : m_shotThreads) {
+        if (th.joinable()) th.join();
     }
-    // Os wrappers RAII (GfxRenderTexture, GfxModel, GfxTexture, GfxShader) liberam
-    // seus recursos automaticamente no destrutor, mesmo que excecoes tenham ocorrido.
+    m_shotThreads.clear();
+
+    net.shutdown();
+    store.shutdown();
+    if (headless) return;
+
+    SteamIntegration::shutdown();
+    audio.shutdown();
+
+    // Unload embedded glTF textures on m_carModel (Raylib 5.5 UnloadModel skips them).
+    if (m_carModel.valid()) {
+        for (int i = 0; i < m_carModel.get().materialCount; ++i) {
+            Texture2D t = m_carModel.get().materials[i].maps[MATERIAL_MAP_DIFFUSE].texture;
+            if (t.id != 0 && t.id != rlGetTextureIdDefault()) {
+                UnloadTexture(t);
+                m_carModel.get().materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = Texture2D{};
+            }
+        }
+    }
+
+    // Explicitly release ALL RAII GPU resources BEFORE CloseWindow() destroys the GL context!
     lightSystem.shutdown();
     SpriteBank::get().shutdown();
-    audio.shutdown();
     unloadPostFX();
+    m_voxSprites.clear();
+    m_houseModel.reset();
+    m_turretModel.reset();
+    m_barracksModel.reset();
+    m_castleModel.reset();
+    m_marketModel.reset();
+    m_wellModel.reset();
+    m_carModel.reset();
+    m_houseTex.reset();
+    m_turretTex.reset();
+    m_barracksTex.reset();
+    m_castleTex.reset();
+    m_marketTex.reset();
+    m_wellTex.reset();
+    m_shWorld.reset();
+    m_whiteTex.reset();
+    tempEntityTarget.reset();
+    gameTarget.reset();
 
     CloseWindow();
 }
@@ -509,6 +455,7 @@ void Game::runAutoTest(bool autoTest) {
         inMainMenu = false;
         audio.stopMenuMusic();
         botController.active   = true;
+        tutorial.skipTutorial();
         botController.autoTest = true;
         botController.testDuration = (autoTestSeconds > 0.0f) ? autoTestSeconds : 7200.0f;
         botController.addLog("=== AUTO-BOT TEST MODE ATIVADO ===");
@@ -523,8 +470,8 @@ void Game::runAutoTest(bool autoTest) {
         // PORTAO DE VALIDACAO: veredito no console; o exit code sai por main.cpp.
         std::vector<std::string> why;
         autoTestPassed = botController.passed(&why);
-        TraceLog(LOG_INFO, "VALIDACAO: %s", autoTestPassed ? "PASSOU" : "FALHOU");
-        for (const auto& w : why) TraceLog(LOG_WARNING, "VALIDACAO: %s", w.c_str());
+        TraceLog(LOG_INFO, "VALIDATION: %s", autoTestPassed ? "PASSED" : "FAILED");
+        for (const auto& w : why) TraceLog(LOG_WARNING, "VALIDATION: %s", w.c_str());
     }
 }
 
@@ -552,26 +499,30 @@ void Game::run() {
     if (headless) { runHeadless(); return; }
     bool menuMusicStarted = false;
     while (!WindowShouldClose() && !quitRequested) {
-        float dt = GetFrameTime();
+        SteamIntegration::runCallbacks();
+        float dt = std::min(GetFrameTime(), 0.1f);
+
+        // Allow F11 fullscreen toggle everywhere (including Main Menu)
+        if (IsKeyPressed(KEY_F11)) {
+            ToggleFullscreen();
+        }
 
         if (inMainMenu) {
-            // Start menu music once
             if (!menuMusicStarted) { audio.playMenuMusic(); menuMusicStarted = true; }
             audio.updateMusic();
 
-            bool hasSave = SaveManager::exists();
+            bool hasSave = SaveManager::hasSave(0);
             Vector2 mouse = virtualizeMousePos(GetMousePosition());
             int cx = screenWidth/2;
             int cy = screenHeight/2;
-            int bw = 360;
-            // Button Y positions matching drawMainMenu
+            int bw = 392; // matches drawMainMenu()
             int btn0y = hasSave ? cy - 2  : cy + 20;
             int btn1y = hasSave ? cy + 44 : cy + 66;
             int btn2y = hasSave ? cy + 90 : -999;
 
             auto hitBtn = [&](int y) {
                 return mouse.x >= cx-bw/2 && mouse.x <= cx+bw/2 &&
-                       mouse.y >= y-3     && mouse.y <= y+33;
+                       mouse.y >= y-3     && mouse.y <= y+35;
             };
 
             // Hover tracking
@@ -614,28 +565,7 @@ void Game::run() {
                         characterHovered   = 0;
                         drawMainMenu(); drawCharacterSelectScreen(); presentFrame(); continue;
                     } else {
-                        if (hasSave) SaveManager::load(player, quests, currentZone, 0, &totalKills, nullptr, &newGamePlus);
-                        if (openWorldMode) {
-                            // Reconstroi a fase a partir da zona salva (ver startLoadedGame).
-                            owPhase = 0; owPhaseRadius = 3000.0f; owPhaseGoal = 20; owBossPhase = false;
-                            for (int i = 0; i < (int)phaseDefs.size(); ++i)
-                                if (phaseDefs[i].zone == currentZone) {
-                                    owPhase = i; owPhaseGoal = phaseDefs[i].goal;
-                                    owPhaseRadius = phaseDefs[i].radius; owBossPhase = phaseDefs[i].boss; break;
-                                }
-                            owPhaseKills = 0; owKillsAtStart = 0; owBossDown = false; owPortalOpen = false;
-                            tilemap.generateOpenWorld();
-                            setupWorldRegions();
-                            buildOpenWorldScenery();
-                            currentRegion = currentZone;
-                        } else {
-                            tilemap.generate(currentZone);
-                        }
-                        setupZoneNPCs(currentZone);
-                        spawnInterval = getZoneInfo(currentZone).spawnInterval / getDifficulty().spawnRateMult;
-                        inMainMenu = false;
-                        audio.stopMenuMusic(); audio.setZone(currentZone);
-                        triggerPlayerSpeech("Missao iniciada. Eliminando ameacas KRONOS.", 4.0f);
+                        startLoadedGame();
                     }
                     drawMainMenu(); presentFrame(); continue;
                 }
@@ -703,54 +633,64 @@ void Game::run() {
             continue;
         }
 
-        // F11 — toggle fullscreen (RenderTexture handles scaling)
-        if (IsKeyPressed(KEY_F11)) {
-            ToggleFullscreen();
-        }
-
         if (IsKeyPressed(KEY_ESCAPE)) {
-            if (shopSystem.open) { shopSystem.close(); continue; }
-            if (craftingSystem.open) { craftingSystem.open = false; continue; }
-            if (dialogOpen) { dialogOpen = false; continue; }
-            paused = !paused;
-            // Renderiza e PULA o processamento de input deste frame, senao o
-            // mesmo ESC seria lido pelo menu de pause e fecharia na hora.
+            if (chatActive) { chatActive = false; chatInput.clear(); }
+            else if (premiumView) { premiumView = false; }
+            else if (shopSystem.open) { shopSystem.close(); }
+            else if (craftingSystem.open) { craftingSystem.open = false; }
+            else if (showInventory) { showInventory = false; }
+            else if (showEquipment) { showEquipment = false; }
+            else if (showQuestLog) { showQuestLog = false; }
+            else if (showSkillTree) { showSkillTree = false; }
+            else if (partyPanel) { partyPanel = false; }
+            else if (buildingSystem.buildModeActive) { buildingSystem.buildModeActive = false; }
+            else if (dialogOpen) { dialogOpen = false; }
+            else { paused = !paused; }
             render();
             presentFrame();
             continue;
         }
 
         if (paused) {
-            // Menu de pause (9 opcoes): Continuar/Salvar/Dificuldade/Trilha/Efeitos/
-            //                            Vozes/Reiniciar/Menu/Sair
             const int PAUSE_OPTS = 9;
             Vector2 pm = virtualizeMousePos(GetMousePosition());
+            Vector2 md = GetMouseDelta();
+            bool mouseMoved = (std::fabs(md.x) > 0.1f || std::fabs(md.y) > 0.1f);
             int pcx = screenWidth / 2;
-            int pby = screenHeight / 2 - 150;  // mesma base do drawPauseMenu
+            int pby = screenHeight / 2 - 156;  // matches drawPauseMenu()
             int pbw = 340, pbh = 32, pgap = 6;
-            pauseHovered = -1;
-            for (int i = 0; i < PAUSE_OPTS; ++i) {
-                int y = pby + i * (pbh + pgap);
-                if (pm.x >= pcx - pbw/2 && pm.x <= pcx + pbw/2 &&
-                    pm.y >= y && pm.y <= y + pbh) pauseHovered = i;
+            if (mouseMoved) {
+                for (int i = 0; i < PAUSE_OPTS; ++i) {
+                    int y = pby + i * (pbh + pgap);
+                    if (pm.x >= pcx - pbw/2 && pm.x <= pcx + pbw/2 &&
+                        pm.y >= y && pm.y <= y + pbh) {
+                        pauseHovered = i;
+                        break;
+                    }
+                }
             }
-            // Navegacao por teclado
-            if (IsKeyPressed(KEY_DOWN)) pauseHovered = (pauseHovered + 1 + PAUSE_OPTS) % PAUSE_OPTS;
+            if (pauseHovered < 0) pauseHovered = 0;
+            if (IsKeyPressed(KEY_DOWN)) pauseHovered = (pauseHovered + 1) % PAUSE_OPTS;
             if (IsKeyPressed(KEY_UP))   pauseHovered = (pauseHovered - 1 + PAUSE_OPTS) % PAUSE_OPTS;
 
             int chosen = -1;
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && pauseHovered >= 0) chosen = pauseHovered;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                for (int i = 0; i < PAUSE_OPTS; ++i) {
+                    int y = pby + i * (pbh + pgap);
+                    if (pm.x >= pcx - pbw/2 && pm.x <= pcx + pbw/2 &&
+                        pm.y >= y && pm.y <= y + pbh) { chosen = i; break; }
+                }
+            }
             if (IsKeyPressed(KEY_ENTER) && pauseHovered >= 0) chosen = pauseHovered;
-            // Atalhos diretos
-            if (IsKeyPressed(KEY_ESCAPE)) chosen = 0;   // ESC continua
-            if (IsKeyPressed(KEY_F5))     chosen = 1;   // F5 salva
+            if (IsKeyPressed(KEY_ESCAPE)) chosen = 0;
+            if (IsKeyPressed(KEY_F5))     chosen = 1;
 
             if (chosen == 0) {            // Continuar
                 paused = false;
             } else if (chosen == 1) {     // Salvar
                 autoSave();
                 showStoryBanner("JOGO SALVO", "Progresso gravado com sucesso.", 2.0f);
-            } else if (chosen == 2) {     // Dificuldade — cicla e aplica (continua pausado)
+            } else if (chosen == 2) {     // Dificuldade
                 difficulty = (DifficultyLevel)(((int)difficulty + 1) % 5);
                 spawnInterval = getZoneInfo(currentZone).spawnInterval / getDifficulty().spawnRateMult;
             } else if (chosen == 3) {     // Trilha sonora ON/OFF
@@ -765,11 +705,13 @@ void Game::run() {
             } else if (chosen == 7) {     // Voltar ao menu principal
                 paused = false;
                 inMainMenu = true;
+                menuMusicStarted = false;
+                audio.resetMenuMusic();
             } else if (chosen == 8) {     // Sair do jogo
                 quitRequested = true;
             }
 
-            render();       // drawPauseMenu() is called inside render() when paused
+            render();
             presentFrame();
             continue;
         }
@@ -790,48 +732,140 @@ void Game::run() {
     }
 }
 
+void Game::resetWorldState(bool resetPlayer) {
+    if (resetPlayer) {
+        CharacterClass keepClass = player.getCharClass();
+        player = Player();
+        player.applyClass(keepClass);
+        newGamePlus        = 0;
+        totalKills         = 0;
+        enemiesKilled      = 0;
+        sessionTime        = 0.0f;
+        totalDeaths        = 0;
+        totalBossesKilled  = 0;
+        totalPortalsClosed = 0;
+        totalCreditsEarned = 0;
+        zonesVisitedSet    = 0;
+        materialMetal      = 0;
+        materialCarapace   = 0;
+        for (int i = 0; i < 5; ++i) playerResources[i] = 0;
+        pendingLevelUps    = 0;
+        pendingEvolutions  = 0;
+        omegaKillThreshold = 50;
+        bossPowersAbsorbed = 0;
+        tutorial.init();
+        tutorialRewardGiven = false;
+        achievements.init();
+        achievements.playerPtr = &player;
+        achievements.audioPtr  = &audio;
+        shopSystem.ownedCosmetics.clear();
+        shopSystem.hasCosmeticColor = false;
+        quests.clear();
+        buildQuests();
+    }
+
+    enemies.clear();
+    items.clear();
+    projectiles.clear();
+    enemyProjectiles.clear();
+    xpOrbs.clear();
+    groundEquips.clear();
+    companions.clear();
+    damageNumbers.clear();
+    decals.clear();
+    particles.particles.clear();
+    buildingSystem.buildings.clear();
+    buildingSystem.tanks.clear();
+    buildingSystem.soldiers.clear();
+    buildingSystem.pendingShots.clear();
+    buildingSystem.buildModeActive = false;
+    anomalySystem.portals.clear();
+    anomalySystem.waveActive = false;
+    anomalySystem.waveJustCompleted = false;
+    anomalySystem.waveCompleteBannerTimer = 0.0f;
+    anomalySystem.waveTimer = 0.0f;
+    anomalySystem.storm.stop();
+    infernoZone.reset();
+    darkWorld.active = false;
+    darkZoneActive   = false;
+    lightSystem.setEnabled(false);
+
+    director = EnemyDirector();
+    threatLevel       = 1;
+    threatTimer       = 0.0f;
+    threatKillMark    = 0;
+    activeMutator     = WorldMutator::None;
+    mutatorTimer      = 0.0f;
+    victoryReported   = false;
+    gameWon           = false;
+    victoryTimer      = 0.0f;
+    finalBossSpawned  = false;
+    finalBossAlive    = false;
+    bossSpawned       = false;
+    spawnTimer        = 0.0f;
+    comboCount        = 0;
+    comboTimer        = 0.0f;
+    hitStopTimer      = 0.0f;
+    slowMoTimer       = 0.0f;
+    shakeTimer        = 0.0f;
+    shakeIntensity    = 0.0f;
+    camPunch          = 0.0f;
+    hitFlashTimer     = 0.0f;
+    eliteFlashTimer   = 0.0f;
+    hurtDirTimer      = 0.0f;
+    owFadeTimer       = 0.0f;
+    owWarTimer        = 0.0f;
+    owWarFlash        = 0.0f;
+    dialogOpen        = false;
+    nearNpcIndex      = -1;
+    partyPanel        = false;
+    premiumView       = false;
+    chatActive        = false;
+    chatInput.clear();
+    showLevelUpScreen   = false;
+    showEvolutionScreen = false;
+    showSkillTree       = false;
+    perkCursor          = 0;
+    showInventory = showEquipment = showQuestLog = false;
+    shopSystem.close();
+    craftingSystem.open = false;
+    hasTarget   = false;
+    rtsDragging = false;
+    rtsHasUnits = false;
+    Companion::resetSpawnIndex();
+}
+
 void Game::startNewGame() {
-    // Inicia a partida do zero apos escolher dificuldade e personagem.
-    victoryReported = false;
-    tutorial.init();
-    tutorialRewardGiven = false;
-    achievements.playerPtr = &player;
-    achievements.audioPtr = &audio;
-    buildQuests();
+    resetWorldState(true);
     currentZone   = ZoneID::LARuins;
     currentRegion = ZoneID::LARuins;
+    storyChapter  = 1;
     if (openWorldMode) {
-        // Reset completo do estado de fase: o mundo novo comeca na fase 1 do
-        // zero (raio/bioma/c1da fase). Antes owPhaseRadius ou owPhaseGoal podiam
-        // sobrar da partida anterior — o "Novo Jogo" herdava fase advanced.
         const PhaseDef& pd0 = phaseDef(0);
         owPhase = 0; owPhaseKills = 0; owKillsAtStart = 0;
         owPhaseGoal = pd0.goal; owPhaseRadius = pd0.radius;
         owBossPhase = pd0.boss; owBossDown = false; owPortalOpen = false;
+        safeZoneCenter  = worldCenter();
+        player.position = safeZoneCenter;
         tilemap.generateOpenWorld();
+        tilemap.currentZone = currentZone;
         setupWorldRegions();
-        float ox = (float)(Tilemap::OW_ZONE_W * Tilemap::tileSize) / 2.0f;
-        float oy = (float)(Tilemap::OW_ZONE_H * Tilemap::tileSize) / 2.0f;
-        player.position = {ox, oy};
-        safeZoneCenter  = {ox, oy};   // ANTES do cenario (ele limita pela barreira da fase)
         buildOpenWorldScenery();
     } else {
         tilemap.generate(currentZone);
     }
     setupZoneNPCs(currentZone);
+    activateZoneEnvironment(currentZone);
     spawnInterval = getZoneInfo(currentZone).spawnInterval / getDifficulty().spawnRateMult;
-    inMainMenu = false; storyChapter = 1;
-    // Reset do motor de evolucao para a nova partida
-    threatLevel = 1; threatTimer = 0.0f; threatKillMark = 0;
-    activeMutator = WorldMutator::None; mutatorTimer = 0.0f;
-    totalKills = 0; enemiesKilled = 0; sessionTime = 0.0f;
-    audio.stopMenuMusic(); audio.setZone(currentZone);
+    inMainMenu = false;
+    audio.stopMenuMusic();
+    audio.setZone(currentZone);
     showStoryBanner("CAPITULO 1: O JULGAMENTO",
         "2047 - KRONOS domina. O NEXUS e a ultima esperanca da humanidade.", 5.0f);
     triggerPlayerSpeech(TextFormat("%s pronto para o combate.",
                         Player::className(player.charClass)), 4.0f);
-    startNetwork();   // multiplayer em tempo real (mostra outros jogadores)
-    startStore();     // loja premium (login + catalogo de gems)
+    startNetwork();
+    startStore();
 }
 
 void Game::drawCharacterSelectScreen() const {
@@ -968,29 +1002,92 @@ void Game::drawCharacterSelectScreen() const {
     EndTextureMode();
 }
 
+SaveGameMeta Game::buildSaveMeta() const {
+    SaveGameMeta m;
+    m.difficultyLevel    = (int)difficulty;
+    m.totalDeaths        = totalDeaths;
+    m.bossesKilled       = totalBossesKilled;
+    m.portalsSealed      = totalPortalsClosed;
+    m.playMinutes        = sessionTime / 60.0f;
+    m.gameTotalKills     = totalKills;
+    m.ngPlus             = newGamePlus;
+    m.pendingLevelUps    = pendingLevelUps;
+    m.pendingEvolutions  = pendingEvolutions;
+    m.cdEvoMult          = player.cdEvoMult;
+    m.cdFusionMult       = player.cdFusionMult;
+    m.owPhase            = owPhase;
+    m.owPhaseKills       = owPhaseKills;
+    m.owKillsAtStart     = owKillsAtStart;
+    m.owBossDown         = owBossDown;
+    m.storyChapter       = storyChapter;
+    m.finalBossSpawned   = finalBossSpawned;
+    m.bossPowersAbsorbed = bossPowersAbsorbed;
+    m.omegaKillThreshold = omegaKillThreshold;
+    m.materialMetal      = materialMetal;
+    m.materialCarapace   = materialCarapace;
+    for (int i = 0; i < 5; ++i) m.playerResources[i] = playerResources[i];
+    m.totalCreditsEarned = totalCreditsEarned;
+    m.hasCosmeticColor   = shopSystem.hasCosmeticColor;
+    m.playerColor        = shopSystem.playerColor;
+    m.ownedCosmetics     = shopSystem.getOwnedCosmeticIds();
+    m.tutorialRewardGiven = tutorialRewardGiven;
+    m.tutorialSkipped     = tutorial.isSkipped();
+    m.tutorialActive      = tutorial.active;
+    m.tutorialStep        = tutorial.getStepInt();
+    m.unlockedAchievements = achievements.getUnlockedIds();
+    m.zonesVisitedSet     = achievements.getVisitedZonesMask();
+    m.threatLevel         = threatLevel;
+    m.worldSeed           = worldSeed;
+    return m;
+}
+
+void Game::applySaveMeta(const SaveGameMeta& m) {
+    difficulty          = (DifficultyLevel)std::clamp(m.difficultyLevel, 0, 4);
+    totalDeaths         = m.totalDeaths;
+    totalBossesKilled   = m.bossesKilled;
+    totalPortalsClosed  = m.portalsSealed;
+    sessionTime         = m.playMinutes * 60.0f;
+    totalKills          = m.gameTotalKills;
+    newGamePlus         = m.ngPlus;
+    if (m.loadedVersion >= 8) {
+        pendingLevelUps    = m.pendingLevelUps;
+        pendingEvolutions  = m.pendingEvolutions;
+        owPhase            = m.owPhase;
+        owPhaseKills       = m.owPhaseKills;
+        owKillsAtStart     = m.owKillsAtStart;
+        owBossDown         = m.owBossDown;
+        storyChapter       = m.storyChapter;
+        finalBossSpawned   = m.finalBossSpawned;
+        bossPowersAbsorbed = m.bossPowersAbsorbed;
+        omegaKillThreshold = m.omegaKillThreshold;
+        materialMetal      = m.materialMetal;
+        materialCarapace   = m.materialCarapace;
+        for (int i = 0; i < 5; ++i) playerResources[i] = m.playerResources[i];
+        totalCreditsEarned = m.totalCreditsEarned;
+        shopSystem.hasCosmeticColor = m.hasCosmeticColor;
+        shopSystem.playerColor      = m.playerColor;
+        shopSystem.restoreOwnedCosmetics(m.ownedCosmetics);
+        tutorialRewardGiven = m.tutorialRewardGiven;
+        tutorial.restoreState(m.tutorialActive, m.tutorialStep, m.tutorialSkipped);
+        achievements.restoreUnlockedIds(m.unlockedAchievements);
+        achievements.setVisitedZonesMask(m.zonesVisitedSet);
+        zonesVisitedSet = m.zonesVisitedSet;
+        threatLevel = m.threatLevel;
+        if (m.worldSeed != 0) worldSeed = m.worldSeed;
+    }
+}
+
 void Game::startLoadedGame() {
-    // Carrega o save e entra direto no jogo — SEM tela de dificuldade.
-    // A dificuldade salva e mantida (so muda em Novo Jogo ou pelo menu de pause).
+    resetWorldState(true);
     std::vector<std::string> buildingLines;
-    if (SaveManager::exists()) SaveManager::load(player, quests, currentZone, 0, &totalKills, &buildingLines, &newGamePlus);
+    SaveGameMeta meta;
+    bool ok = false;
+    if (SaveManager::hasSave(0)) {
+        ok = SaveManager::load(player, quests, currentZone, 0, &totalKills, &buildingLines, &newGamePlus, &meta);
+    }
+    if (ok) applySaveMeta(meta);
 
-    // Limpa estado residual da sessao anterior antes de reconstruir o mundo.
-    enemies.clear();
-    items.clear();
-    projectiles.clear();
-    enemyProjectiles.clear();
-    xpOrbs.clear();
-    groundEquips.clear();
-    companions.clear();
-    damageNumbers.clear();
-    particles.particles.clear();
-    anomalySystem.portals.clear();
-    anomalySystem.waveActive = false;
-
-    // Ow phase state nao fica no .json: reconstruo owPhase/raio/meta/boss a partir
-    // da ZONA salva, senao as regioes nascem para a fase 1 (raio 5200) num save de
-    // phase 10 (raio 7800) — grid menor que a barreira, anel externo sem cenario.
-    {
+    if (!ok || meta.loadedVersion < 8) {
         owPhase = 0; owPhaseRadius = 3000.0f; owPhaseGoal = 20; owBossPhase = false;
         for (int i = 0; i < (int)phaseDefs.size(); ++i) {
             if (phaseDefs[i].zone == currentZone) {
@@ -1000,10 +1097,18 @@ void Game::startLoadedGame() {
             }
         }
         owPhaseKills = 0; owKillsAtStart = 0; owBossDown = false; owPortalOpen = false;
+    } else {
+        const PhaseDef& pd = phaseDef(owPhase);
+        owPhaseGoal   = pd.goal;
+        owPhaseRadius = pd.radius;
+        owBossPhase   = pd.boss;
     }
-    player.unclaimedLevels = 0;   // nivel veio do arquivo; nao e level-up novo
+
+    player.unclaimedLevels = 0;
+    safeZoneCenter = worldCenter();
     if (openWorldMode) {
         tilemap.generateOpenWorld();
+        tilemap.currentZone = currentZone;
         setupWorldRegions();
         buildOpenWorldScenery();
         currentRegion = currentZone;
@@ -1011,72 +1116,22 @@ void Game::startLoadedGame() {
         tilemap.generate(currentZone);
     }
     setupZoneNPCs(currentZone);
-
-    // Restaura construcoes e unidades aliadas do save.
     if (!buildingLines.empty()) buildingSystem.load(buildingLines);
+    activateZoneEnvironment(currentZone);
 
     spawnInterval = getZoneInfo(currentZone).spawnInterval / getDifficulty().spawnRateMult;
     inMainMenu = false;
     selectingDifficulty = false;
-    audio.stopMenuMusic(); audio.setZone(currentZone);
+    audio.stopMenuMusic();
+    audio.setZone(currentZone);
     triggerPlayerSpeech("Partida carregada. Retomando a missao.", 4.0f);
-    startNetwork();   // multiplayer em tempo real
-    startStore();     // loja premium (login + catalogo de gems)
+    startNetwork();
+    startStore();
 }
 
 void Game::restartRun() {
-    // Reset do jogador (o construtor reconfigura skills e stats base)
-    victoryReported = false;
-    player = Player();
-    tutorial.init();
-    tutorialRewardGiven = false;
-    achievements.playerPtr = &player;
-    achievements.audioPtr = &audio;
+    resetWorldState(true);
 
-    // Limpa todas as entidades em jogo
-    enemies.clear();
-    items.clear();
-    projectiles.clear();
-    enemyProjectiles.clear();
-    xpOrbs.clear();
-    groundEquips.clear();
-    companions.clear();
-    damageNumbers.clear();
-    particles.particles.clear();
-    buildingSystem.buildings.clear();
-    buildingSystem.tanks.clear();
-    buildingSystem.soldiers.clear();
-    buildingSystem.buildModeActive = false;
-
-    // Reset de progressao e flags
-    enemiesKilled       = 0;
-    totalKills          = 0;
-    sessionTime         = 0.0f;
-    storyChapter        = 1;
-    omegaKillThreshold  = 50;
-    threatLevel         = 1;
-    threatTimer         = 0.0f;
-    threatKillMark      = 0;
-    activeMutator       = WorldMutator::None;
-    mutatorTimer        = 0.0f;
-    gameWon             = false;
-    victoryTimer        = 0.0f;
-    finalBossSpawned    = false;
-    finalBossAlive      = false;
-    pendingLevelUps     = 0;
-    pendingEvolutions   = 0;
-    showLevelUpScreen   = false;
-    showEvolutionScreen = false;
-    showSkillTree   = false;
-    perkCursor      = 0;
-    showInventory = showEquipment = showQuestLog = false;
-    shopSystem.close();
-    craftingSystem.open = false;
-    hasTarget   = false;
-    rtsDragging = false;
-    rtsHasUnits = false;
-
-    // ── Reset do bot/autotest (eram static de funcao — vazavam entre partidas) ─
     botReportSaveTimer = 0.0f;
     botAllyTimer       = 2.0f;
     botBuildTimer      = 4.0f;
@@ -1086,36 +1141,27 @@ void Game::restartRun() {
     botBuildCycle      = 0;
     lastShot           = 0.0;
     shotN              = 0;
-    botController.reset();       // telemetria, estado, timers e rota cacheada
-    Companion::resetSpawnIndex(); // vagas de formacao voltam ao inicio
+    botController.reset();
 
-    // Reconstroi quests e mundo
-    quests.clear();
-    buildQuests();
     currentZone   = ZoneID::LARuins;
     currentRegion = ZoneID::LARuins;
+    storyChapter  = 1;
+    safeZoneCenter = worldCenter();
     if (openWorldMode) {
-        // Mesmo reset de fase do Novo Jogo: retorno "partida reiniciada" tambem
-        // volta para a fase 1 (raio/bioma corretos antes de gerar o cenario).
         const PhaseDef& pd0 = phaseDef(0);
         owPhase = 0; owPhaseKills = 0; owKillsAtStart = 0;
         owPhaseGoal = pd0.goal; owPhaseRadius = pd0.radius;
         owBossPhase = pd0.boss; owBossDown = false; owPortalOpen = false;
+        player.position = safeZoneCenter;
         tilemap.generateOpenWorld();
+        tilemap.currentZone = currentZone;
         setupWorldRegions();
         buildOpenWorldScenery();
-        float ox = (float)(Tilemap::OW_ZONE_W * Tilemap::tileSize) / 2.0f;
-        float oy = (float)(Tilemap::OW_ZONE_H * Tilemap::tileSize) / 2.0f;
-        player.position = {ox, oy};
     } else {
         tilemap.generate(currentZone);
     }
     setupZoneNPCs(currentZone);
-    infernoZone.active = false;
-    darkWorld.active   = false;
-    darkZoneActive     = false;
-    lightSystem.setEnabled(false);
-    anomalySystem.storm.stop();
+    activateZoneEnvironment(currentZone);
     audio.setZone(currentZone);
 
     showStoryBanner("PARTIDA REINICIADA", "Uma nova tentativa contra o KRONOS.", 3.0f);
@@ -1199,25 +1245,28 @@ void Game::drainLevelUps() {
     if (evo > 0) triggerPlayerSpeech("EVOLUCAO disponivel! Pressione K para escolher.", 4.0f);
 }
 
-void Game::checkCollisions() {
+void Game::checkCollisions(float dt) {
     // Player projectiles vs enemies
     for (auto& proj : projectiles) {
         if (!proj.active) continue;
 
         for (auto& enemy : enemies) {
             if (enemy.isDead()) continue;
-            // ao quadrado: evita um sqrt por par projetil x inimigo (loop O(n*m) quente)
             float ddx = proj.position.x - enemy.position.x;
             float ddy = proj.position.y - enemy.position.y;
             float rsum = enemy.radius + proj.radius;
             if (ddx*ddx + ddy*ddy <= rsum*rsum) {
-                // Grenade: explode on impact
                 if (proj.isGrenade) {
                     if (!proj.exploded) {
                         proj.exploded = true;
                         for (auto& e : enemies) {
+                            if (e.isDead()) continue;
                             if (Vector2Distance(proj.position, e.position) <= proj.explodeRadius) {
-                                e.takeDamage(proj.damage);
+                                float gdmg = proj.damage;
+                                if (GetRandomValue(0, 99) < (int)(player.getCritChance() * 100.0f)) gdmg *= 1.8f;
+                                e.takeDamage(gdmg);
+                                float vamp = player.getVampirism();
+                                if (vamp > 0.0f) player.heal(gdmg * vamp);
                                 particles.spawnHit(e.position, Color{255,120,0,255}, 12);
                                 audio.playHit();
                             }
@@ -1230,14 +1279,19 @@ void Game::checkCollisions() {
                     }
                     proj.active = false;
                 } else {
-                    enemy.takeDamage(proj.damage);
-                    particles.spawnHit(enemy.position, Color{0,255,255,255}, 6);
+                    float pdmg = proj.damage;
+                    bool isCrit = GetRandomValue(0, 99) < (int)(player.getCritChance() * 100.0f);
+                    if (isCrit) pdmg *= 1.8f;
+                    enemy.takeDamage(pdmg);
+                    float vamp = player.getVampirism();
+                    if (vamp > 0.0f) player.heal(pdmg * vamp);
+                    particles.spawnHit(enemy.position, isCrit ? Color{255,220,60,255} : Color{0,255,255,255}, isCrit ? 9 : 6);
                     proj.active = false;
                     audio.playHit();
                     comboCount++;
                     comboTimer = 2.5f;
-                    Color projDmgCol = comboCount >= 5 ? Color{0,255,200,255} : Color{0,255,255,255};
-                    damageNumbers.push_back({enemy.position, proj.damage, projDmgCol, 1.0f});
+                    Color projDmgCol = isCrit ? Color{255,220,60,255} : (comboCount >= 5 ? Color{0,255,200,255} : Color{0,255,255,255});
+                    damageNumbers.push_back({enemy.position, pdmg, projDmgCol, isCrit ? 1.35f : 1.0f});
                 }
                 break;
             }
@@ -1245,9 +1299,7 @@ void Game::checkCollisions() {
     }
 
     // Items pickup — RAIO DE COLETA AUTOMATICA + magnetismo
-    // Itens dentro do raio de coleta sao pegos automaticamente; itens dentro do
-    // raio de atracao voam em direcao ao jogador.
-    const float ftime     = GetFrameTime();
+    const float ftime     = dt;
     const float COLLECT_R = player.radius + 52.0f;   // coleta automatica
     const float MAGNET_R  = 230.0f;                   // atracao magnetica
     for (auto it = items.begin(); it != items.end();) {
@@ -1314,10 +1366,12 @@ void Game::checkCollisions() {
                 // ── Crafting materials — go into inventory for use in crafting ──
                 case ItemType::MetalScrap:
                     player.inventory.push_back(*it);
+                    materialMetal++;
                     damageNumbers.push_back({it->position, 0.f, {180,180,180,255}, 0.9f, "MAT+"});
                     break;
                 case ItemType::AlienCarapace:
                     player.inventory.push_back(*it);
+                    materialCarapace++;
                     damageNumbers.push_back({it->position, 0.f, {60,255,80,255}, 0.9f, "MAT+"});
                     break;
                 case ItemType::PlasmaCore:
@@ -1333,10 +1387,43 @@ void Game::checkCollisions() {
                     damageNumbers.push_back({it->position, 0.f, {255,215,0,255}, 1.4f, "OMEGA+"});
                     particles.spawnLevelUp(it->position);
                     break;
-                default:
-                    player.addItem(*it);
+                default: {
+                    // Convert dropped gear items into real Equipment in equipBag (equippable!)
+                    int tv = (int)it->type;
+                    bool isWeapon = (tv >= (int)ItemType::PlasmaRifle && tv <= (int)ItemType::ChainBlade) ||
+                                    it->type == ItemType::OmegaWeapon || it->type == ItemType::DragonSlayer;
+                    bool isArmor  = (tv >= (int)ItemType::NanoSuit && tv <= (int)ItemType::BioRegenSuit) ||
+                                    it->type == ItemType::VoidCrown;
+                    bool isAcc    = (tv >= (int)ItemType::QuantumCore && tv <= (int)ItemType::PlasmaCell2) ||
+                                    it->type == ItemType::InfinityCore;
+                    if (isWeapon || isArmor || isAcc) {
+                        Equipment eq;
+                        eq.name = it->name;
+                        eq.baseName = it->baseName.empty() ? it->name : it->baseName;
+                        eq.affixPrefix = it->affixPrefix;
+                        eq.affixSuffix = it->affixSuffix;
+                        eq.affixCount = it->affixCount;
+                        eq.color = it->color;
+                        eq.tier = std::max(1, (int)it->rarity + 1);
+                        eq.slot = isWeapon ? EquipSlot::Weapon : (isArmor ? EquipSlot::Armor : EquipSlot::Implant);
+                        eq.primary = isWeapon ? std::max(15.0f, it->value * 0.25f) :
+                                     isArmor  ? std::max(40.0f, it->value * 0.7f) :
+                                                std::max(15.0f, it->value * 0.2f);
+                        eq.secondary = isWeapon ? 20.0f : (isArmor ? 10.0f : 1.25f);
+                        eq.bonusDamage = it->bonusDamage;
+                        eq.bonusHealth = it->bonusHealth;
+                        eq.bonusSpeed = it->bonusSpeed;
+                        eq.bonusDefense = it->bonusDefense;
+                        eq.bonusCrit = it->bonusCrit;
+                        eq.bonusVampirism = it->bonusVampirism;
+                        eq.description = isWeapon ? "Arma coletada" : (isArmor ? "Armadura coletada" : "Implante coletado");
+                        player.equipBag.push_back(eq);
+                    } else {
+                        player.addItem(*it);
+                    }
                     break;
-            }
+                }
+            } // end switch (it->type)
 
             // Quest tracking — quests de Collect avancam ao pegar QUALQUER item
             // (exceto creditos). CollectRare avanca apenas em raros ou superiores.
@@ -1415,6 +1502,7 @@ void Game::updateXPOrbs(float dt) {
 
 void Game::updateProjectiles(float dt) {
     for (auto it = projectiles.begin(); it != projectiles.end();) {
+        if (!it->active) { it = projectiles.erase(it); continue; }
         it->update(dt);
 
         bool hitWall = tilemap.isWallAtPosition(it->position, it->radius) || isOutsideOpenWorldBounds(it->position);
@@ -1424,6 +1512,7 @@ void Game::updateProjectiles(float dt) {
             if (!it->exploded) {
                 it->exploded = true;
                 for (auto& enemy : enemies) {
+                    if (enemy.isDead()) continue;
                     if (Vector2Distance(it->position, enemy.position) <= it->explodeRadius) {
                         enemy.takeDamage(it->damage);
                         particles.spawnHit(enemy.position, Color{255,120,0,255}, 12);
@@ -1481,10 +1570,11 @@ void Game::noteHurtDir(Vector2 src) {
 void Game::autoSave() {
     std::vector<std::string> buildingLines;
     buildingSystem.save(buildingLines);
+    SaveGameMeta meta = buildSaveMeta();
     SaveManager::save(player, quests, currentZone, 0,
                       sessionTime / 60.0f, player.totalKills,
                       totalDeaths, totalBossesKilled, totalPortalsClosed,
-                      (int)difficulty, totalKills, &buildingLines, newGamePlus);
+                      (int)difficulty, totalKills, &buildingLines, newGamePlus, &meta);
 }
 
 bool Game::canAutoSave() const {
@@ -1554,10 +1644,8 @@ void Game::drawPlayerSpeech() const {
     // 2. Remote Players (activeChats)
     if (netActive) {
         for (const auto& pair : activeChats) {
-            uint32_t peerId = pair.first;
+            const std::string& peerId = pair.first;
             const ChatBubble& cb = pair.second;
-            
-            // Find the peer's position
             for (const auto& p : net.peers()) {
                 if (p.id == peerId) {
                     drawBubble({ p.x, p.y }, 42.0f, 32.0f, cb.text, cb.timer);
