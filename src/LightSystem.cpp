@@ -186,7 +186,11 @@ void LightSystem::prepareMask3D(const Camera3D& camera3D, int screenW, int scree
     BeginBlendMode(BLEND_ADDITIVE);
 
     // Mascara em meia resolucao: projeta em coordenadas de tela cheia e escala.
-    const float ms = (float)lightMask.get().texture.width / (float)screenW;
+    const float maskTexW = (float)lightMask.get().texture.width;
+    const float maskTexH = (float)lightMask.get().texture.height;
+    const float ms = maskTexW / (float)screenW;
+    const Vector3 camFwd = Vector3Normalize(Vector3Subtract(camera3D.target, camera3D.position));
+    const float farMargin = (float)std::max(screenW, screenH) * 1.5f;
 
     for (const auto& l : lights) {
         if (!l.active) continue;
@@ -195,8 +199,11 @@ void LightSystem::prepareMask3D(const Camera3D& camera3D, int screenW, int scree
         // circulo. Projetar so o raio em X e desenhar circulo era o que fazia cada
         // lampada (e o proprio heroi) virar um "sol" chapado colado na tela.
         // Projeto duas bordas: +X da o semieixo horizontal, +Z o vertical.
-        Vector3 pos3D   = { l.position.x, 0.0f, l.position.y };
+        Vector3 pos3D = { l.position.x, 0.0f, l.position.y };
+        if (Vector3DotProduct(Vector3Subtract(pos3D, camera3D.position), camFwd) <= 0.0f) continue;
         Vector2 centerS = GetWorldToScreenEx(pos3D, camera3D, screenW, screenH);
+        if (centerS.x < -farMargin || centerS.x > screenW + farMargin ||
+            centerS.y < -farMargin || centerS.y > screenH + farMargin) continue;
         Vector2 edgeX   = GetWorldToScreenEx({ l.position.x + l.radius, 0.0f, l.position.y },
                                              camera3D, screenW, screenH);
         Vector2 edgeZ   = GetWorldToScreenEx({ l.position.x, 0.0f, l.position.y + l.radius },
@@ -205,6 +212,7 @@ void LightSystem::prepareMask3D(const Camera3D& camera3D, int screenW, int scree
         float rx = Vector2Distance(centerS, edgeX) * ms;
         float ry = Vector2Distance(centerS, edgeZ) * ms;   // achatado pela inclinacao da camera
         if (rx < 1.0f || ry < 1.0f) continue;
+        if (cx + rx < 0.0f || cx - rx > maskTexW || cy + ry < 0.0f || cy - ry > maskTexH) continue;
 
         // UMA quad com o glow radial pre-gerado no lugar de 31 elipses: mesmo
         // perfil de brilho acumulado (ver init), ~31x menos draw calls por luz.

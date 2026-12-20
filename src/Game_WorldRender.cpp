@@ -115,7 +115,7 @@ static void DrawCubeTexture(Texture2D texture, Vector3 position, float width, fl
 // Adiciona contorno preto de 1px ao redor dos pixels opacos de uma imagem RGBA.
 // O contorno fica EMBUTIDO na textura: isso elimina z-fighting e piscar que
 // acontece quando se desenha um billboard maior por tras do principal.
-static Image AddSpriteOutline(Image src) {
+static Image AddSpriteOutline(Image& src) {
     ImageFormat(&src, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     int w = src.width, h = src.height;
     Image out = GenImageColor(w, h, BLANK);
@@ -146,7 +146,7 @@ static Image AddSpriteOutline(Image src) {
 
 // Recorta a imagem aoredor do bbox dos pixels opacos, com margem para o contorno.
 // Remove o espaço vazio embaixo do sprite para que os pés fiquem na base da textura.
-static Image CropToOpaque(Image src, int margin) {
+static Image CropToOpaque(Image& src, int margin) {
     ImageFormat(&src, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     int w = src.width, h = src.height;
     Color* p = LoadImageColors(src);
@@ -597,6 +597,7 @@ static bool sphereInCameraFrustum(const Camera3D& cam, const Matrix& view, float
 // o que mantém o determinismo por frame e custa só um punhado de esferas baratas.
 static void drawSmokeColumn(float x, float z, float seed, float intensity, bool fire) {
     const float t = (float)GetTime();
+    seed = std::fabs(seed);
     if (fire) {   // brasa na base: esfera emissiva pulsando
         float pu = 0.5f + 0.5f * std::sin(t * 7.0f + seed * 40.0f);
         DrawSphereEx({ x, 1.6f, z }, 9.0f, 5, 5,
@@ -604,6 +605,7 @@ static void drawSmokeColumn(float x, float z, float seed, float intensity, bool 
     }
     for (int i = 0; i < 9; ++i) {
         float phase = std::fmod(t * (0.55f + 0.09f * ((int)(seed * 13.0f) % 3)) + i * 1.7f + seed * 20.0f, 1.0f);
+        phase -= std::floor(phase); // wrap negative values into [0, 1)
         float h   = phase * (88.0f + 26.0f * ((int)(seed * 7.0f) % 2));
         float drift = std::sin(t * 0.7f + i * 2.1f + seed * 50.0f) * 17.0f;
         float sway = std::sin(i * 2.4f + seed * 90.0f) * 7.0f;
@@ -611,6 +613,38 @@ static void drawSmokeColumn(float x, float z, float seed, float intensity, bool 
         float a    = 0.34f * (1.0f - phase) * intensity + 0.05f;
         DrawSphereEx({ x + drift + sway, h, z - sway * 0.6f + std::cos(i * 1.9f + seed * 60.0f) * 7.0f },
                      r, 6, 6, ColorAlpha(Color{ 56, 56, 64, 255 }, a));
+    }
+}
+
+void Game::collectDynamicLights() {
+    lightSystem.clear();
+    lightSystem.addPlayerLight(player.position);
+    for (int i = 0; i < 5; ++i) {
+        float a = i * 1.25664f;
+        lightSystem.addTorchLight({ player.position.x + cosf(a) * 360.0f,
+                                    player.position.y + sinf(a) * 360.0f });
+    }
+    int lit = 0;
+    for (const auto& b : buildingSystem.buildings) {
+        if (b.active && lit < 10 && Vector2Distance(b.position, player.position) < 850.0f) {
+            lightSystem.addBuildingLight(b.position);
+            lit++;
+        }
+    }
+    // Collect visible campfire/barrel lights (type 22) and open phase portal light
+    // here in update() rather than inside renderWorld3D().
+    if (openWorldMode && owDecorBuilt) {
+        int campfires = 0;
+        for (const auto& obj : owDecor.scenery) {
+            if (obj.type != 22) continue;
+            if (Vector2Distance(obj.position, player.position) < 1200.0f) {
+                lightSystem.addTorchLight(obj.position);
+                if (++campfires >= 10) break;
+            }
+        }
+    }
+    if (owPortalOpen && Vector2Distance(owPortalPos, player.position) < 1400.0f) {
+        lightSystem.addLight(owPortalPos, 300.0f, 0.9f, Color{80, 210, 255, 255}, true);
     }
 }
 
@@ -737,6 +771,7 @@ void Game::renderWorld3D() {
     BeginMode3D(camera3D);
         // Render do mapa 3D
         tilemap.render3D(camera.target, camera3D, (float)screenWidth / (float)screenHeight);
+        if (infernoZone.active) infernoZone.render3D();
 
         // Decalques de chão em 3D (sangue/queimado)
         for (const auto& d : decals) {
@@ -834,10 +869,8 @@ void Game::renderWorld3D() {
                                 occludes ? ColorAlpha(zt, 0.30f) : zt);
                     w = s; h = s;
                 } else {
-                    // Fogueira acende luz de verdade (o bloom faz o resto)
-                    if (obj.type == 22)
-                        lightSystem.addTorchLight(obj.position);
-                    // Props do cenario em PRIMITIVAS 3D (sem billboard "tabua de pe").
+                    // Campfire/barrel lights are collected in Game::collectDynamicLights() during update(),
+                    // never mutated during render (prevents invisible lights and Pause-mode light leak).
                     float sc = (obj.scale > 0.01f ? obj.scale : 1.0f);
                     float x = obj.position.x, zz = obj.position.y;
                     float H = 78.0f * sc, rr = 17.0f * sc;
@@ -1774,18 +1807,18 @@ void Game::renderWorld3D() {
                     }
                 }
 
-                // Sombra de contato: era um RETANGULO preto chapado (borda dura,
-                // formato errado). 3 discos concentricos com alpha decrescente dao
-                // penumbra e assentam o objeto no chao.
-                {
+                // Contact shadow: skip OBJ models (already shadowed above), grass (11), and ground stains (13).
+                if (!(mdl && m_modelsLoaded && mdl->valid()) && obj.type != 11 && obj.type != 13) {
                     float sr = w * 0.46f;
                     if (sr > 1.0f && !(smallProp && lodFar)) {
                         const float rk[3] = { 1.00f, 0.68f, 0.40f };
                         const float ak[3] = { 0.13f, 0.15f, 0.17f };
+                        rlDisableDepthMask();
                         for (int sI = 0; sI < 3; ++sI)
                             DrawCylinderEx({ obj.position.x, 2.20f + sI * 0.06f, obj.position.y },
                                            { obj.position.x, 2.24f + sI * 0.06f, obj.position.y },
                                            sr * rk[sI], sr * rk[sI], 14, ColorAlpha(BLACK, ak[sI]));
+                        rlEnableDepthMask();
                     }
                 }
 
@@ -1931,7 +1964,7 @@ void Game::renderWorld3D() {
                                34.0f * k, 10.0f * k, 14,
                                ColorAlpha(Color{90, 210, 255, 255}, 0.16f * pulse));
             }
-            lightSystem.addLight(owPortalPos, 300.0f, 0.9f, Color{80,210,255,255}, true);
+            // Portal light is collected in Game::collectDynamicLights() during update().
         }
 
         // Todas as entidades sprites/voxel compartilham o mesmo estado de
@@ -2255,14 +2288,23 @@ void Game::renderWorld3D() {
 
     EndMode3D();
 
-    // Máscara de luz/noite + vignette ANTES dos overlays — assim barras de vida,
-    // nomes e prompts ficam por cima e LEGÍVEIS mesmo no escuro/noite.
+    // Lighting mask applied before overlays (vignette handled exclusively by grade.fs to avoid double-vignette).
     lightSystem.applyMask();
-    DrawVignette(screenWidth, screenHeight);
 
     // ── 2. Overlay 2D Projetado: Projéteis, Partículas, Nomes e UI ────────────
+    const Vector3 camFwd = Vector3Normalize(Vector3Subtract(camera3D.target, camera3D.position));
+    auto inFrontOfCam = [&](Vector2 w, float h) -> bool {
+        Vector3 toP = Vector3Subtract({ w.x, h, w.y }, camera3D.position);
+        return Vector3DotProduct(toP, camFwd) > 0.0f;
+    };
     auto proj = [&](Vector2 w, float h) {
         return GetWorldToScreenEx({ w.x, h, w.y }, camera3D, screenWidth, screenHeight);
+    };
+    auto projVisible = [&](Vector2 w, float h, Vector2& out, float pad = 120.0f) -> bool {
+        if (!inFrontOfCam(w, h)) return false;
+        out = proj(w, h);
+        return out.x >= -pad && out.x <= screenWidth + pad &&
+               out.y >= -pad && out.y <= screenHeight + pad;
     };
 
     // ── RTS Unit Selection Indicators in 2D projected space ──
@@ -2305,7 +2347,8 @@ void Game::renderWorld3D() {
         DrawText(lbl, (int)(s.x - tw/2), (int)s.y, 11, Color{180,220,255,255});
 
         // Barra de producao automatica
-        float pct = b.productionTimer / b.productionRate;
+        float effRate = b.productionRate > 0.001f ? b.productionRate : 1.0f;
+        float pct = fminf(1.0f, b.productionTimer / effRate);
         DrawRectangle((int)(s.x - 24), (int)(s.y + 16), 48, 4, ColorAlpha(BLACK, 0.6f));
         DrawRectangle((int)(s.x - 24), (int)(s.y + 16), (int)(48 * pct), 4, Color{255,200,0,255});
     }
@@ -2382,10 +2425,11 @@ void Game::renderWorld3D() {
 
     // (Feixes de loot agora são pilares 3D dentro do BeginMode3D — com oclusão)
 
-    // Partículas — duas passadas para evitar trocar blend mode por partícula.
+    // Partículas — duas passadas com culling atrás da câmera / fora da tela.
     for (const auto& p : particles.particles) {
         if (!p.active) continue;
-        Vector2 s = proj(p.position, 8.0f);
+        Vector2 s;
+        if (!projVisible(p.position, 8.0f, s, 60.0f)) continue;
         Particle tempP = p;
         tempP.position = s;
         tempP.renderBase();
@@ -2393,7 +2437,8 @@ void Game::renderWorld3D() {
     BeginBlendMode(BLEND_ADDITIVE);
     for (const auto& p : particles.particles) {
         if (!p.active || !p.glow) continue;
-        Vector2 s = proj(p.position, 8.0f);
+        Vector2 s;
+        if (!projVisible(p.position, 8.0f, s, 60.0f)) continue;
         Particle tempP = p;
         tempP.position = s;
         tempP.renderGlow();
@@ -2415,7 +2460,8 @@ void Game::renderWorld3D() {
 
     // NPCs (Nomes e Tags de Quest)
     for (auto& n : npcs) {
-        Vector2 feetS = proj(n.position, 0.0f);
+        Vector2 feetS;
+        if (!projVisible(n.position, 0.0f, feetS, 100.0f)) continue;
         DrawText(n.name.c_str(), (int)feetS.x - (int)n.name.size() * 4, (int)feetS.y + 12, 14, WHITE);
 
         if (n.hasQuest) {
@@ -2429,11 +2475,12 @@ void Game::renderWorld3D() {
 
     // Inimigos (Barras de Vida e Nomes de Elite)
     for (auto& e : enemies) {
-        Vector2 barPos = proj(e.position, e.radius + 16.0f);
+        if (e.isDead() || e.maxHealth <= 0.0f) continue;
+        Vector2 barPos;
+        if (!projVisible(e.position, e.radius + 16.0f, barPos, 90.0f)) continue;
 
-        // Barra de HP
         float barW  = e.isBoss() ? 70.0f : (e.type == EnemyType::Tank ? 48.0f : 36.0f);
-        float hpPct = e.health / e.maxHealth;
+        float hpPct = std::max(0.0f, std::min(1.0f, e.health / e.maxHealth));
         Color hpCol = hpPct > 0.5f ? Color{0,220,80,255} : hpPct > 0.25f ? YELLOW : RED;
         DrawHealthBar(barPos, hpPct, barW, 5, hpCol);
 
@@ -2459,46 +2506,56 @@ void Game::renderWorld3D() {
         }
     }
 
-    // ── HOVER TOOLTIP universal: passe o mouse em cima e veja O QUE É ─────────
-    // (NPCs, armas/equipamentos no chão, itens/consumíveis e recursos ouro/prata/ferro).
+    // Hover tooltip — test proximity BEFORE allocating any std::string!
     if (!showInventory && !shopSystem.open && !craftingSystem.open && !dialogOpen
         && !buildingSystem.buildModeActive) {
         Vector2 vm = virtualizeMousePos(GetMousePosition());
         float bestD = 1e9f; bool hov = false;
-        std::string hTitle, hDesc; Color hCol = {255,255,255,255};
-        auto consider = [&](Vector2 wp, float wh, float rad, std::string title, std::string desc, Color col) {
-            if (Vector2Distance(wp, camera.target) > 1500.0f) return;          // cull longe
-            Vector2 s = proj(wp, wh);
+        int hovKind = -1; size_t hovIdx = 0; Color hCol = {255,255,255,255};
+        auto checkCandidate = [&](Vector2 wp, float wh, float rad, int kind, size_t idx, Color col) {
+            if (Vector2Distance(wp, camera.target) > 1500.0f) return;
+            Vector2 s;
+            if (!projVisible(wp, wh, s, 80.0f)) return;
             float d = Vector2Distance(s, vm);
-            if (d <= rad && d < bestD) { bestD = d; hTitle = std::move(title); hDesc = std::move(desc); hCol = col; hov = true; }
+            if (d <= rad && d < bestD) { bestD = d; hovKind = kind; hovIdx = idx; hCol = col; hov = true; }
         };
-        for (const auto& n : npcs)
-            consider(n.position, 30.0f, 44.0f, n.name,
-                     (n.title.empty() ? std::string("Personagem") : n.title) + "   [E] falar", n.color);
-        for (const auto& ge : groundEquips) {
-            if (ge.collected) continue;
-            consider(ge.position, 14.0f, 34.0f, ge.equip.name,
-                     ge.equip.description + "   Tier " + std::to_string(ge.equip.tier) + "   [E] equipar",
-                     ge.equip.color);
-        }
-        for (const auto& it : items) {
-            if (it.pickedUp) continue;
-            consider(it.position, 10.0f, 38.0f, it.name,
-                     std::string(Item::rarityToName(it.rarity)) + "   item", it.rarityColor);
-        }
-        for (const auto& nd : resourceNodes) {
-            if (nd.depleted) continue;
-            consider(nd.position, 12.0f, 34.0f, resourceName(nd.type),
-                     "Recurso   x" + std::to_string(nd.amount) + "   [H] minerar (picareta)", resourceColor(nd.type));
-        }
+        for (size_t i = 0; i < npcs.size(); ++i)
+            checkCandidate(npcs[i].position, 30.0f, 44.0f, 0, i, npcs[i].color);
+        for (size_t i = 0; i < groundEquips.size(); ++i)
+            if (!groundEquips[i].collected)
+                checkCandidate(groundEquips[i].position, 14.0f, 34.0f, 1, i, groundEquips[i].equip.color);
+        for (size_t i = 0; i < items.size(); ++i)
+            if (!items[i].pickedUp)
+                checkCandidate(items[i].position, 10.0f, 38.0f, 2, i, items[i].rarityColor);
+        for (size_t i = 0; i < resourceNodes.size(); ++i)
+            if (!resourceNodes[i].depleted)
+                checkCandidate(resourceNodes[i].position, 12.0f, 34.0f, 3, i, resourceColor(resourceNodes[i].type));
         if (hov) {
+            std::string hTitle, hDesc;
+            if (hovKind == 0) {
+                const auto& n = npcs[hovIdx];
+                hTitle = n.name;
+                hDesc = (n.title.empty() ? std::string("Personagem") : n.title) + "   [E] falar";
+            } else if (hovKind == 1) {
+                const auto& ge = groundEquips[hovIdx];
+                hTitle = ge.equip.name;
+                hDesc = ge.equip.description + "   Tier " + std::to_string(ge.equip.tier) + "   [E] equipar";
+            } else if (hovKind == 2) {
+                const auto& it = items[hovIdx];
+                hTitle = it.name;
+                hDesc = std::string(Item::rarityToName(it.rarity)) + "   item";
+            } else if (hovKind == 3) {
+                const auto& nd = resourceNodes[hovIdx];
+                hTitle = resourceName(nd.type);
+                hDesc = "Recurso   x" + std::to_string(nd.amount) + "   [H] minerar (picareta)";
+            }
             int padX = 10, padY = 8;
             int tw = MeasureText(hTitle.c_str(), 16);
             int dw = MeasureText(hDesc.c_str(), 12);
             int boxW = (tw > dw ? tw : dw) + padX * 2;
             int boxH = 46;
             int bx = (int)vm.x + 18, by = (int)vm.y + 12;
-            if (bx + boxW > screenWidth)  bx = (int)vm.x - boxW - 12;   // não sai da tela
+            if (bx + boxW > screenWidth)  bx = (int)vm.x - boxW - 12;
             if (by + boxH > screenHeight) by = screenHeight - boxH - 4;
             DrawRectangleRounded({(float)bx,(float)by,(float)boxW,(float)boxH}, 0.12f, 5, ColorAlpha(Color{8,12,22,255}, 0.95f));
             DrawRectangleLinesEx({(float)bx,(float)by,(float)boxW,(float)boxH}, 1.5f, hCol);

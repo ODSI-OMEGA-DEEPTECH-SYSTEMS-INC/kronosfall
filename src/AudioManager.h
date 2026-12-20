@@ -58,6 +58,9 @@ public:
     Sound sfxDeathCry;        // grito de voz do personagem ao morrer
 
     // ── Controles de mute (menu) ──────────────────────────────────────────────
+    bool initialized  = false;
+    bool musicPlaying = false;
+    bool menuMusicPlaying = false;
     bool musicEnabled = true;   // trilha sonora
     bool allSoundOn   = true;   // todos os sons (master)
     bool voiceEnabled = true;   // sons/vozes de personagem
@@ -69,7 +72,7 @@ public:
     // ── Music (expanded to all 11 zones + menu) ──────────────────────────────
     static constexpr int kNumZones = 11;
     Music bgMusic[kNumZones];
-    bool  musicLoaded[kNumZones];
+    bool  musicLoaded[kNumZones] = {};
     Music menuMusic;
     bool  menuMusicLoaded = false;
     ZoneID currentMusicZone = ZoneID::LARuins;
@@ -91,6 +94,7 @@ public:
     void setCombat(bool fighting);
     void playMenuMusic();
     void stopMenuMusic();
+    void resetMenuMusic();
 
     // ── Legacy play methods ───────────────────────────────────────────────────
     void playLaser()         const;

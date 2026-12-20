@@ -41,7 +41,7 @@ Rectangle Tilemap::getBounds(int x, int y) const {
 void Tilemap::placePortals(ZoneID zone) {
     portals.clear();
     // Next zone â€” lower-right
-    int nextIdx = ((int)zone + 1) % 4;
+    int nextIdx = ((int)zone + 1) % 11;
     ZoneID nextZone = (ZoneID)nextIdx;
     int nx = width - 6, ny = height - 6;
     for (int dy = -1; dy <= 1; ++dy)
@@ -52,7 +52,7 @@ void Tilemap::placePortals(ZoneID zone) {
                        nextZone, getZoneInfo(nextZone).portalColor});
 
     // Prev zone â€” upper-left
-    int prevIdx = ((int)zone - 1 + 4) % 4;
+    int prevIdx = ((int)zone - 1 + 11) % 11;
     ZoneID prevZone = (ZoneID)prevIdx;
     int px = 5, py = 5;
     for (int dy = -1; dy <= 1; ++dy)
@@ -460,6 +460,7 @@ static void generateCore(std::vector<std::vector<Tile>>& tiles, int W, int H) {
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 ZoneID Tilemap::tileZone(int tx, int ty) const {
     if (!openWorld) return currentZone;
+    if (tx < 0 || ty < 0) return currentZone;
     int col = tx / OW_ZONE_W;
     int row = ty / OW_ZONE_H;
     if (col < 0 || col >= OW_COLS || row < 0 || row >= OW_ROWS) return currentZone;
@@ -517,6 +518,10 @@ void Tilemap::generateOpenWorld() {
 }
 
 void Tilemap::generate(ZoneID zone) {
+    openWorld   = false;
+    width       = 40;
+    height      = 40;
+    tiles.assign(height, std::vector<Tile>(width));
     currentZone = zone;
     portals.clear();
 
@@ -566,10 +571,10 @@ void Tilemap::render(Vector2 camTarget, float zoom) const {
     if (zoom <= 0.01f) zoom = 1.0f;
     float halfW = (1280.0f * 0.5f) / zoom;
     float halfH = (720.0f  * 0.5f) / zoom;
-    int startX = std::max(0,      (int)((camTarget.x - halfW) / tileSize) - 1);
-    int endX   = std::min(width,  (int)((camTarget.x + halfW) / tileSize) + 2);
-    int startY = std::max(0,      (int)((camTarget.y - halfH) / tileSize) - 1);
-    int endY   = std::min(height, (int)((camTarget.y + halfH) / tileSize) + 2);
+    int startX = std::max(0,      (int)std::floor((camTarget.x - halfW) / tileSize) - 1);
+    int endX   = std::min(width,  (int)std::floor((camTarget.x + halfW) / tileSize) + 2);
+    int startY = std::max(0,      (int)std::floor((camTarget.y - halfH) / tileSize) - 1);
+    int endY   = std::min(height, (int)std::floor((camTarget.y + halfH) / tileSize) + 2);
     // Sem câmera (default {0,0}) cai para o mapa todo (compatibilidade)
     if (camTarget.x == 0 && camTarget.y == 0) { startX=0; startY=0; endX=width; endY=height; }
 
@@ -1078,7 +1083,7 @@ void Tilemap::render(Vector2 camTarget, float zoom) const {
         for (int i = 0; i < 5; ++i) {
             float mpx = (float)((i * 137 + 80) % (width-10)  * tileSize + tileSize);
             float mpy = (float)((i * 97  + 60) % (height-10) * tileSize + tileSize);
-            if (tiles[(int)(mpy/tileSize)][(int)(mpx/tileSize)].type == TileType::Floor) {
+            if (tiles[(int)std::floor(mpy/tileSize)][(int)std::floor(mpx/tileSize)].type == TileType::Floor) {
                 DrawCircleV({mpx,mpy}, 48, ColorAlpha({40,20,5,255}, 0.65f));
                 DrawCircleLines((int)mpx,(int)mpy, 48, ColorAlpha({150,75,0,255},0.6f));
                 DrawCircleLines((int)mpx,(int)mpy, 32, ColorAlpha({100,50,0,255},0.4f));
@@ -1186,8 +1191,8 @@ void Tilemap::markSolidAt(Vector2 worldPos, float radius) {
     // UM tile (64u) de colisao para um predio de ~180u - por isso dava pra andar
     // atravessado nas construcoes. Agora arredonda pra cima e testa a distancia
     // real ao CENTRO do tile (pegada redonda, nao quadrada).
-    int tx = (int)(worldPos.x / tileSize);
-    int ty = (int)(worldPos.y / tileSize);
+    int tx = (int)std::floor(worldPos.x / tileSize);
+    int ty = (int)std::floor(worldPos.y / tileSize);
     int r  = std::max(1, (int)std::ceil(radius / tileSize));
     float r2 = radius * radius;
     for (int y = ty - r; y <= ty + r; ++y)
@@ -1202,8 +1207,8 @@ void Tilemap::markSolidAt(Vector2 worldPos, float radius) {
 // Espelho de markSolidAt: DESMARCA solidos de cenario num raio (mantem paredes).
 // Usado so como fallback da garantia do portal — ver updatePhasePortal.
 void Tilemap::clearSolidAt(Vector2 worldPos, float radius) {
-    int tx = (int)(worldPos.x / tileSize);
-    int ty = (int)(worldPos.y / tileSize);
+    int tx = (int)std::floor(worldPos.x / tileSize);
+    int ty = (int)std::floor(worldPos.y / tileSize);
     int r  = std::max(1, (int)std::ceil(radius / tileSize));
     float r2 = radius * radius;
     for (int y = ty - r; y <= ty + r; ++y)
@@ -1275,7 +1280,7 @@ static void DrawCubeTexture(Texture2D texture, Vector3 position, float width, fl
         rlTexCoord2f(0.0f, 0.0f); rlVertex3f(x - width/2, y + height/2, z - length/2);  // Top Left
     rlEnd();
 
-    rlSetTexture(0);
+    rlSetTexture(rlGetTextureIdDefault());
 }
 
 // ─── Render 2.5D isométrico — chão (DrawPlane) + paredes (DrawCube) ───────────
@@ -1323,8 +1328,8 @@ static bool floorTileVisible(const Matrix& view, const Camera3D& cam, float aspe
 void Tilemap::render3D(Vector2 camTarget, const Camera3D& cam3D, float aspect) const {
     const float TS = (float)tileSize;
     const int   R  = 26; // raio da janela visível em tiles
-    int ctx = (int)(camTarget.x / TS);
-    int cty = (int)(camTarget.y / TS);
+    int ctx = (int)std::floor(camTarget.x / TS);
+    int cty = (int)std::floor(camTarget.y / TS);
     int x0 = openWorld ? ctx - R : std::max(0, ctx - R);
     int x1 = openWorld ? ctx + R : std::min(width  - 1, ctx + R);
     int y0 = openWorld ? cty - R : std::max(0, cty - R);
@@ -1477,29 +1482,29 @@ void Tilemap::render3D(Vector2 camTarget, const Camera3D& cam3D, float aspect) c
         Color hole = {  52,  50,  48, 255 };  // buraco / remendo no asfalto
 
         auto quad = [](float ax, float az, float bx, float bz, float y, Color c) {
-            rlBegin(RL_QUADS);
             rlColor4ub(c.r, c.g, c.b, c.a);
-            rlNormal3f(0.0f, 1.0f, 0.0f);
             rlVertex3f(ax, y, az); rlVertex3f(ax, y, bz);
             rlVertex3f(bx, y, bz); rlVertex3f(bx, y, az);
-            rlEnd();
         };
 
-        int k0 = (int)floorf((cx0 - 475.0f) / SP), k1 = (int)ceilf((cx1 - 475.0f) / SP);
+        rlBegin(RL_QUADS);
+        rlNormal3f(0.0f, 1.0f, 0.0f);
+
+        int k0 = (int)std::floor((cx0 - 475.0f) / SP), k1 = (int)std::ceil((cx1 - 475.0f) / SP);
         for (int k = k0; k <= k1; ++k) {            // vias no eixo X (correm em Z)
             float c = 475.0f + k * SP;
             quad(c - HALFW - 7.0f, cz0, c + HALFW + 7.0f, cz1, 0.60f, curb);
             quad(c - HALFW,        cz0, c + HALFW,        cz1, 1.00f, asf);
             // Faixa APAGADA: 45% dos tracos sumiram com o tempo e os que sobraram
             // sao curtos e sujos. Faixa perfeita e o que fazia a rua parecer nova.
-            for (float zd = floorf(cz0 / 90.0f) * 90.0f; zd < cz1; zd += 90.0f) {
+            for (float zd = std::floor(cz0 / 90.0f) * 90.0f; zd < cz1; zd += 90.0f) {
                 unsigned hz = (unsigned)(zd * 0.37f) * 2654435761u ^ (unsigned)(k * 40503);
                 if ((hz >> 7) % 100 < 45) continue;
                 float len = 26.0f + (float)((hz >> 3) & 15);
                 quad(c - 2.5f, zd, c + 2.5f, zd + len, 1.40f, lane);
             }
             // buracos e remendos no asfalto
-            for (float zp = floorf(cz0 / 150.0f) * 150.0f; zp < cz1; zp += 150.0f) {
+            for (float zp = std::floor(cz0 / 150.0f) * 150.0f; zp < cz1; zp += 150.0f) {
                 unsigned hp = (unsigned)(zp * 0.11f) * 374761393u ^ (unsigned)(k * 19349663);
                 if ((hp >> 5) % 100 < 55) continue;
                 float off = ((float)((hp >> 9) & 63) / 63.0f - 0.5f) * (HALFW * 1.4f);
@@ -1507,18 +1512,18 @@ void Tilemap::render3D(Vector2 camTarget, const Camera3D& cam3D, float aspect) c
                 quad(c + off - rw, zp, c + off + rw, zp + rw * 1.3f, 1.20f, hole);
             }
         }
-        int m0 = (int)floorf((cz0 - 475.0f) / SP), m1 = (int)ceilf((cz1 - 475.0f) / SP);
+        int m0 = (int)std::floor((cz0 - 475.0f) / SP), m1 = (int)std::ceil((cz1 - 475.0f) / SP);
         for (int m = m0; m <= m1; ++m) {            // vias no eixo Z (correm em X)
             float c = 475.0f + m * SP;
             quad(cx0, c - HALFW - 7.0f, cx1, c + HALFW + 7.0f, 0.62f, curb);
             quad(cx0, c - HALFW,        cx1, c + HALFW,        1.02f, asf);
-            for (float xd = floorf(cx0 / 90.0f) * 90.0f; xd < cx1; xd += 90.0f) {
+            for (float xd = std::floor(cx0 / 90.0f) * 90.0f; xd < cx1; xd += 90.0f) {
                 unsigned hz = (unsigned)(xd * 0.37f) * 2246822519u ^ (unsigned)(m * 40503);
                 if ((hz >> 7) % 100 < 45) continue;
                 float len = 26.0f + (float)((hz >> 3) & 15);
                 quad(xd, c - 2.5f, xd + len, c + 2.5f, 1.42f, lane);
             }
-            for (float xp = floorf(cx0 / 150.0f) * 150.0f; xp < cx1; xp += 150.0f) {
+            for (float xp = std::floor(cx0 / 150.0f) * 150.0f; xp < cx1; xp += 150.0f) {
                 unsigned hp = (unsigned)(xp * 0.11f) * 668265263u ^ (unsigned)(m * 19349663);
                 if ((hp >> 5) % 100 < 55) continue;
                 float off = ((float)((hp >> 9) & 63) / 63.0f - 0.5f) * (HALFW * 1.4f);
@@ -1526,28 +1531,33 @@ void Tilemap::render3D(Vector2 camTarget, const Camera3D& cam3D, float aspect) c
                 quad(xp, c + off - rw, xp + rw * 1.3f, c + off + rw, 1.22f, hole);
             }
         }
+        rlEnd();
         rlSetTexture(rlGetTextureIdDefault());
     }
 }
 
 bool Tilemap::isWallAtPosition(Vector2 pos) const {
-    int x = (int)(pos.x / tileSize);
-    int y = (int)(pos.y / tileSize);
+    int x = (int)std::floor(pos.x / tileSize);
+    int y = (int)std::floor(pos.y / tileSize);
     return isWall(x, y);
 }
 
 bool Tilemap::isWallAtPosition(Vector2 pos, float radius) const {
     if (radius <= 0.0f) return isWallAtPosition(pos);
-    int minX = (int)((pos.x - radius) / tileSize);
-    int minY = (int)((pos.y - radius) / tileSize);
-    int maxX = (int)((pos.x + radius) / tileSize);
-    int maxY = (int)((pos.y + radius) / tileSize);
+    int minX = (int)std::floor((pos.x - radius) / tileSize);
+    int minY = (int)std::floor((pos.y - radius) / tileSize);
+    int maxX = (int)std::floor((pos.x + radius) / tileSize);
+    int maxY = (int)std::floor((pos.y + radius) / tileSize);
     float r2 = radius * radius;
     for (int y = minY; y <= maxY; ++y) {
         for (int x = minX; x <= maxX; ++x) {
             if (!isWall(x, y)) continue;
-            float nearestX = pos.x < x * tileSize ? x * tileSize : (pos.x > (x + 1) * tileSize ? (x + 1) * tileSize : pos.x);
-            float nearestY = pos.y < y * tileSize ? y * tileSize : (pos.y > (y + 1) * tileSize ? (y + 1) * tileSize : pos.y);
+            float tileMinX = (float)(x * tileSize);
+            float tileMaxX = (float)((x + 1) * tileSize);
+            float tileMinY = (float)(y * tileSize);
+            float tileMaxY = (float)((y + 1) * tileSize);
+            float nearestX = pos.x < tileMinX ? tileMinX : (pos.x > tileMaxX ? tileMaxX : pos.x);
+            float nearestY = pos.y < tileMinY ? tileMinY : (pos.y > tileMaxY ? tileMaxY : pos.y);
             float dx = pos.x - nearestX;
             float dy = pos.y - nearestY;
             if (dx * dx + dy * dy <= r2) return true;
@@ -1557,8 +1567,8 @@ bool Tilemap::isWallAtPosition(Vector2 pos, float radius) const {
 }
 
 bool Tilemap::isPortalAtPosition(Vector2 pos, ZoneID& outDest) const {
-    int x = (int)(pos.x / tileSize);
-    int y = (int)(pos.y / tileSize);
+    int x = (int)std::floor(pos.x / tileSize);
+    int y = (int)std::floor(pos.y / tileSize);
     if (x < 0 || x >= width || y < 0 || y >= height) return false;
     if (tiles[y][x].type == TileType::Portal) {
         outDest = (ZoneID)tiles[y][x].portalZone;

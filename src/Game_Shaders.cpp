@@ -76,7 +76,7 @@ void Game::updateWorldShaderUniforms() {
     // period = tamanho caracteristico do mundo (open-world: 950 do grid urbano;
     // mapa fixo: os tiles nao tem grid, usa 480). A fbm gera manchas coerentes
     // e SEM repeticao visivel a cada chunk.
-    float per = openWorldMode && currentZone == ZoneID::LARuins ? 950.0f : 480.0f;
+    float per = openWorldMode && (currentZone == ZoneID::LARuins || currentZone == ZoneID::GhostCity) ? 950.0f : 480.0f;
     SetShaderValue(m_shWorld.get(), m_locLightDir, &ld,   SHADER_UNIFORM_VEC3);
     SetShaderValue(m_shWorld.get(), m_locLightCol, &lcV,  SHADER_UNIFORM_VEC3);
     SetShaderValue(m_shWorld.get(), m_locAmbCol,   &ambV, SHADER_UNIFORM_VEC3);
@@ -118,6 +118,8 @@ void Game::initPostFX() {
     m_bloomB = GfxRenderTexture(LoadRenderTexture(screenWidth / 4, screenHeight / 4));
     SetTextureFilter(m_bloomA.get().texture, TEXTURE_FILTER_BILINEAR);
     SetTextureFilter(m_bloomB.get().texture, TEXTURE_FILTER_BILINEAR);
+    SetTextureWrap(m_bloomA.get().texture, TEXTURE_WRAP_CLAMP);
+    SetTextureWrap(m_bloomB.get().texture, TEXTURE_WRAP_CLAMP);
 
     float thr = 0.62f, knee = 0.30f;
     SetShaderValue(m_shBright.get(), m_locThreshold, &thr,  SHADER_UNIFORM_FLOAT);
@@ -187,10 +189,13 @@ void Game::presentFrame() const {
         EndTextureMode();
 
         // 3) COMPOSICAO: cena + halo, tonemap filmico, contraste e saturacao.
+        // CRITICAL (Raylib 5.5): SetShaderValueTexture MUST be called INSIDE
+        // BeginShaderMode, because BeginShaderMode -> rlSetShader -> rlDrawRenderBatch()
+        // zeroes RLGL.State.activeTextureId[0..3] (rlgl.h:3116).
         BeginDrawing();
             ClearBackground(BLACK);
-            SetShaderValueTexture(m_shGrade.get(), m_locBloomTex, m_bloomA.get().texture);
             BeginShaderMode(m_shGrade.get());
+                SetShaderValueTexture(m_shGrade.get(), m_locBloomTex, m_bloomA.get().texture);
                 DrawTexturePro(gameTarget.get().texture, srcFull, dstFull, {0,0}, 0.0f, WHITE);
             EndShaderMode();
         EndDrawing();
@@ -215,19 +220,31 @@ void Game::presentFrame() const {
             // aqui (contexto GL); o encode+gravacao vao pra uma thread auxiliar.
             std::string fn = TextFormat("shot_%02d.png", shotN++);
             Image img = LoadImageFromScreen();
-            std::thread([img, fn]() mutable {
+            // Raylib 5.5 LoadImageFromScreen() over-reads render.width*scale.x on HiDPI
+            // displays (e.g. 1920x1080 at 150% DPI while content fills bottom-left 1280x720).
+            if (img.width > sw || img.height > sh) {
+                int cw = (sw < img.width)  ? sw : img.width;
+                int ch = (sh < img.height) ? sh : img.height;
+                int cy = img.height - ch;
+                if (cy < 0) cy = 0;
+                ImageCrop(&img, Rectangle{0.0f, (float)cy, (float)cw, (float)ch});
+            }
+            // Prune any already-finished handles would require a flag; store and join in ~Game().
+            m_shotThreads.emplace_back([img, fn]() mutable {
                 ExportImage(img, fn.c_str());
                 UnloadImage(img);
-            }).detach();
+            });
         }
     }
 }
 
 Vector2 Game::virtualizeMousePos(Vector2 m) const {
     int sw = GetScreenWidth(), sh = GetScreenHeight();
+    if (sw <= 0 || sh <= 0) return {0.0f, 0.0f};
     float scaleX = (float)sw / screenWidth;
     float scaleY = (float)sh / screenHeight;
     float scale  = scaleX < scaleY ? scaleX : scaleY;
+    if (scale <= 0.0001f) return {0.0f, 0.0f};
     float drawX  = (sw - screenWidth  * scale) * 0.5f;
     float drawY  = (sh - screenHeight * scale) * 0.5f;
     return {(m.x - drawX) / scale, (m.y - drawY) / scale};

@@ -65,19 +65,20 @@ static const int* structuresFor(ZoneID z, int& outCount) {
     static const int INFERNO[] = { 16, 16, 14 };
     static const int NEXUS[]   = { 17, 17, 16, 20 };
     (void)0;
+    auto countOf = [](const auto& arr) { return (int)(sizeof(arr) / sizeof(arr[0])); };
     switch (z) {
-        case ZoneID::GhostCity:      outCount = 4; return GHOST;
-        case ZoneID::CursedFarm:     outCount = 5; return FARM;
-        case ZoneID::DarkForest:     outCount = 4; return FOREST;
-        case ZoneID::Cemetery:       outCount = 4; return CEMIT;
-        case ZoneID::Bunker:         outCount = 4; return BUNKER;
-        case ZoneID::Catacombs:      outCount = 3; return CATAC;
-        case ZoneID::AbandonedManor: outCount = 4; return MANOR;
-        case ZoneID::KronosForge:    outCount = 4; return FORGE;
-        case ZoneID::InfernoZone:    outCount = 4; return INFERNO;
-        case ZoneID::KronosNexus:    outCount = 4; return NEXUS;
+        case ZoneID::GhostCity:      outCount = countOf(GHOST);   return GHOST;
+        case ZoneID::CursedFarm:     outCount = countOf(FARM);    return FARM;
+        case ZoneID::DarkForest:     outCount = countOf(FOREST);  return FOREST;
+        case ZoneID::Cemetery:       outCount = countOf(CEMIT);   return CEMIT;
+        case ZoneID::Bunker:         outCount = countOf(BUNKER);  return BUNKER;
+        case ZoneID::Catacombs:      outCount = countOf(CATAC);   return CATAC;
+        case ZoneID::AbandonedManor: outCount = countOf(MANOR);   return MANOR;
+        case ZoneID::KronosForge:    outCount = countOf(FORGE);   return FORGE;
+        case ZoneID::InfernoZone:    outCount = countOf(INFERNO); return INFERNO;
+        case ZoneID::KronosNexus:    outCount = countOf(NEXUS);   return NEXUS;
         case ZoneID::LARuins:
-        default:                     outCount = 5; return LA;
+        default:                     outCount = countOf(LA);      return LA;
     }
 }
 
@@ -86,7 +87,10 @@ static const int* structuresFor(ZoneID z, int& outCount) {
 void Game::buildOpenWorldScenery() {
     owDecor.scenery.clear();
     m_sceneryBuildQueue.clear();
+    m_sceneryBuildIdx = 0;
     m_sceneryPostProcessNeeded = false;
+    owDecorBuilt = false;
+    tilemap.clearSolidFlags();
     // Reseta o streaming de chunks (senão prédios sólidos invisíveis / cenário
     // fantasma sobrevivem ao Continuar/Novo Jogo dentro do mesmo processo).
     m_sceneryChunks.clear();
@@ -271,10 +275,11 @@ void Game::buildOpenWorldScenery() {
                 place(b, 29,  9, 0.8f, 1.5f, 200, true); // prédio colapsado (ruína com fumaça)
                 place(b, 31,  7, 1.0f, 1.4f, 160, true); // carcaça em chamas (fogo + fumaça pesada)
             } break;
-            case ZoneID::Bunker: {   // Bunker — compostos militares (estruturas+silos em linha)
+            case ZoneID::Bunker: {   // Bunker — military compounds (biome-coherent structures)
+                int nkB = 0; const int* kkB = structuresFor(ZoneID::Bunker, nkB);
                 for (int bl = 0; bl < 3; ++bl) {
                     Vector2 seed = seedIn(); float ax = (rnd()<0.5f)?1.0f:0.0f, ay = 1.0f-ax; int n = 3 + (int)(rnd()*2.0f);
-                    for (int k = 0; k < n; ++k) { Vector2 bp = { seed.x+ax*(k-n*0.5f)*135.0f, seed.y+ay*(k-n*0.5f)*135.0f }; if (inBnd(b,bp,30.0f)) put1((rnd()<0.5f)?7:8, bp, 1.0f+rnd()*0.6f); }
+                    for (int k = 0; k < n; ++k) { Vector2 bp = { seed.x+ax*(k-n*0.5f)*135.0f, seed.y+ay*(k-n*0.5f)*135.0f }; if (inBnd(b,bp,30.0f)) put1(kkB[(int)(rnd()*nkB)%nkB], bp, 1.0f+rnd()*0.5f); }
                     for (int k = 0; k < 8; ++k) put1(4, { seed.x+(rnd()-0.5f)*340.0f, seed.y+(rnd()-0.5f)*340.0f }, 1.0f);
                 }
                 place(b, 5, 8, 1.0f, 1.0f, 150);   // postes
@@ -311,9 +316,10 @@ void Game::buildOpenWorldScenery() {
                 }
                 place(b, 2, 16, 0.9f, 1.6f, 120); place(b, 3, 12, 0.7f, 1.1f, 120); place(b, 4, 20, 1.0f, 1.3f, 100);
             } break;
-            case ZoneID::KronosNexus: {// Núcleo — estrutura central + anel de estátuas
-                for (int c2 = 0; c2 < 2; ++c2) { Vector2 seed = seedIn(); put1(7, seed, 1.4f+rnd()*0.6f); for (int k = 0; k < 6; ++k) { float a = k/6.0f*6.2832f; Vector2 bp = { seed.x+cosf(a)*165.0f, seed.y+sinf(a)*165.0f }; if (inBnd(b,bp,30.0f)) put1(10, bp, 1.2f+rnd()*0.5f); } }
-                place(b, 10, 6, 1.2f, 2.0f, 200);  // estátuas imponentes
+            case ZoneID::KronosNexus: {// Nexus core — biome-coherent monoliths/spires
+                int nkN = 0; const int* kkN = structuresFor(ZoneID::KronosNexus, nkN);
+                for (int c2 = 0; c2 < 2; ++c2) { Vector2 seed = seedIn(); put1(kkN[(int)(rnd()*nkN)%nkN], seed, 1.3f+rnd()*0.5f); for (int k = 0; k < 6; ++k) { float a = k/6.0f*6.2832f; Vector2 bp = { seed.x+cosf(a)*165.0f, seed.y+sinf(a)*165.0f }; if (inBnd(b,bp,30.0f)) put1(10, bp, 1.2f+rnd()*0.5f); } }
+                place(b, 10, 6, 1.2f, 2.0f, 200);
             } break;
             case ZoneID::InfernoZone: // Inferno — espiras, rocha vulcanica, so arvore MORTA
                 place(b, 16, 6, 0.9f, 1.5f, 250); place(b, 12, 40, 0.8f, 1.5f, 60); place(b, 2, 6, 0.8f, 1.1f, 150);
@@ -587,10 +593,11 @@ void Game::updateSceneryChunks(Vector2 playerPos) {
     // O guard antigo (ORIG fixo 0..24576) permitia gerar no quadrante negativo, e
     // com a fase cobrindo a margem oeste/norte o cenario saia DUPLICADO em cima da
     // regiao eager (o bug que a grade 3x3 ancorada na origem nunca tinha).
+    // Test full chunk AABB overlap against worldRegions (not just top-left corner).
     bool inEager = false;
     for (const auto& r : worldRegions) {
-        if (ox >= r.bounds.x && oy >= r.bounds.y &&
-            ox < r.bounds.x + r.bounds.width && oy < r.bounds.y + r.bounds.height) {
+        if (ox < r.bounds.x + r.bounds.width && ox + CH > r.bounds.x &&
+            oy < r.bounds.y + r.bounds.height && oy + CH > r.bounds.y) {
             inEager = true;
             break;
         }
@@ -599,10 +606,15 @@ void Game::updateSceneryChunks(Vector2 playerPos) {
         unsigned int rng = (unsigned int)(gcx * 73856093) ^ (unsigned int)(gcy * 19349663) ^ 0x5151u;
         auto rnd = [&]() { rng = rng * 1664525u + 1013904223u; return (float)((rng >> 8) & 0xFFFF) / 65535.0f; };
         auto add = [&](int type, int count, float mn, float mx) {
+            float lim = owPhaseRadius + 140.0f;
+            float lim2 = lim * lim;
             for (int i = 0; i < count; ++i) {
+                Vector2 pos = { ox + rnd() * CH, oy + rnd() * CH };
+                float dx = pos.x - safeZoneCenter.x, dy = pos.y - safeZoneCenter.y;
+                if (dx*dx + dy*dy > lim2) continue;
                 SceneryObject o;
                 o.type = type;
-                o.position = { ox + rnd() * CH, oy + rnd() * CH };
+                o.position = pos;
                 o.rotation = rnd() * 3.14159f;
                 o.scale = mn + rnd() * (mx - mn);
                 o.tint = (rnd() > 0.5f) ? Color{200,200,200,255} : Color{80,80,80,255};
@@ -730,12 +742,13 @@ void Game::updateSceneryChunks(Vector2 playerPos) {
                     putB(8, { seed.x + (rnd() - 0.5f) * 210.0f, seed.y + (rnd() - 0.5f) * 210.0f }, 1.0f + rnd() * 0.4f, bz);
                     for (int k = 0; k < 12; ++k) { float a = k / 12.0f * 6.2832f; put(4, { seed.x + cosf(a) * 245.0f, seed.y + sinf(a) * 245.0f }, 1.0f + rnd() * 0.3f); }
                 } break;
-                case ZoneID::Bunker: {                        // composto militar: estruturas+silos em linha + cercas
+                case ZoneID::Bunker: {                        // military compound using biome structures
+                    int nkB = 0; const int* kkB = structuresFor(ZoneID::Bunker, nkB);
                     float ax = (rnd() < 0.5f) ? 1.0f : 0.0f, ay = 1.0f - ax;
                     int n = 3 + (int)(rnd() * 2.0f);
                     for (int k = 0; k < n; ++k) {
                         Vector2 bp = { seed.x + ax * (k - n * 0.5f) * 135.0f, seed.y + ay * (k - n * 0.5f) * 135.0f };
-                        putB((rnd() < 0.5f) ? 7 : 8, bp, 1.0f + rnd() * 0.6f, bz);
+                        putB(kkB[(int)(rnd() * nkB) % nkB], bp, 1.0f + rnd() * 0.5f, bz);
                     }
                     for (int k = 0; k < 10; ++k) put(4, { seed.x + (rnd() - 0.5f) * 360.0f, seed.y + (rnd() - 0.5f) * 360.0f }, 1.0f);
                 } break;
@@ -813,71 +826,26 @@ void Game::clearBlockingAt(Vector2 pos, float radius) {
 
 
 void Game::streamSceneryBuild() {
-    if (m_sceneryBuildQueue.empty() && !m_sceneryPostProcessNeeded) return;
+    if (m_sceneryBuildIdx >= m_sceneryBuildQueue.size() && !m_sceneryPostProcessNeeded) return;
 
-    // Transfere até SCENERY_BUILD_BUDGET objetos por frame para evitar engasgo.
-    const size_t n = std::min(m_sceneryBuildQueue.size(), (size_t)SCENERY_BUILD_BUDGET);
-    owDecor.scenery.insert(owDecor.scenery.end(),
-                           m_sceneryBuildQueue.begin(),
-                           m_sceneryBuildQueue.begin() + (ptrdiff_t)n);
-    m_sceneryBuildQueue.erase(m_sceneryBuildQueue.begin(),
-                              m_sceneryBuildQueue.begin() + (ptrdiff_t)n);
-
-    if (!m_sceneryBuildQueue.empty() || !m_sceneryPostProcessNeeded) return;
-
-    // Fila esvaziou: roda o pós-processamento pesado UMA vez.
-
-    // ── Colisao de cenario: estruturas grandes bloqueiam passagem (nao andar em
-    //    cima de casas/predios/carros/silos/estatuas). Tipos: 0 casa, 1 celeiro,
-    //    6 carro, 7 predio, 8 silo, 9 catacumba, 10 estatua. Arvores/cercas/postes
-    //    ficam atravessaveis para nao criar labirintos que prendem o jogador.
-    tilemap.clearSolidFlags();
-    for (const auto& o : owDecor.scenery) {
-        // Pegada de colisao por tipo (predios/casas grandes bloqueiam mais area).
-        float rad = 0.0f;
-        switch (o.type) {
-            case 0:  rad = FIT_HOUSE    * o.scale * 0.46f; break; // casa
-            case 1:  rad = FIT_BARRACKS * o.scale * 0.46f; break; // celeiro
-            case 7:  rad = FIT_CASTLE   * o.scale * 0.40f; break; // predio/castelo
-            case 8:  rad = FIT_WELL     * o.scale * 0.42f; break; // silo
-            case 9:  rad = 70.0f * o.scale; break;                // catacumba
-            case 6:  rad = vehicleRadius(o.position.x, o.position.y, o.scale); break; // veiculo
-            case 10: rad = 48.0f * o.scale; break;                // estatua
-            case 14: rad = 46.0f * o.scale; break;
-            case 15: rad = 58.0f * o.scale; break;
-            case 16: rad = 30.0f * o.scale; break;
-            case 17: rad = 28.0f * o.scale; break;
-            case 18: rad = 46.0f * o.scale; break;
-            case 19: rad = 26.0f * o.scale; break;
-            case 20: rad = buildingRadius(o.position.x, o.position.y, o.scale); break;   // predio moderno
-            case 21: continue;   // entulho: decoracao, NAO bloqueia (virava labirinto)
-            case 22: continue;   // fogueira: nao bloqueia
-            case 28: rad = 40.0f * o.scale; break;               // cratera: borda bloqueia
-            case 29: rad = 60.0f * o.scale; break;               // predio colapsado: escombros bloqueiam
-            case 31: rad = 30.0f * o.scale; break;               // carcaça queimada: casco bloqueia
-            default: continue;                                            // arvores/cercas/postes: atravessavel
-        }
-        tilemap.markSolidAt(o.position, rad);
+    // Drain immediately in headless mode or advance index cursor without O(N^2) front-erase.
+    const size_t remaining = m_sceneryBuildQueue.size() - m_sceneryBuildIdx;
+    const size_t budget = (m_sceneryPostProcessNeeded && !owDecorBuilt && headless)
+        ? remaining : std::min(remaining, (size_t)SCENERY_BUILD_BUDGET);
+    if (budget > 0) {
+        owDecor.scenery.insert(owDecor.scenery.end(),
+                               m_sceneryBuildQueue.begin() + (ptrdiff_t)m_sceneryBuildIdx,
+                               m_sceneryBuildQueue.begin() + (ptrdiff_t)(m_sceneryBuildIdx + budget));
+        m_sceneryBuildIdx += budget;
     }
 
-    {   // MEDIDA: quantos objetos/estruturas o mundo fixo realmente gerou
-        int st = 0, gr = 0;
-        for (const auto& o : owDecor.scenery) {
-            if (o.type==0||o.type==1||o.type==6||o.type==7||o.type==8||
-                o.type==9||o.type==10||(o.type>=14 && o.type<=20)) ++st;
-            if (o.type==11) ++gr;
-        }
-        TraceLog(LOG_INFO, "SCENERY zona=%s total=%d estruturas=%d grama=%d",
-                 getZoneInfo(currentZone).name.c_str(),
-                 (int)owDecor.scenery.size(), st, gr);
-    }
-    owDecorBuilt = true;
-    placeBaseShops();   // barracas/lojas dos NPCs da zona segura (depois das sólidas: o anel delas não colide)
+    if (m_sceneryBuildIdx < m_sceneryBuildQueue.size()) return;
+    m_sceneryBuildQueue.clear();
+    m_sceneryBuildIdx = 0;
+    if (!m_sceneryPostProcessNeeded) return;
 
-    // AREA PROTEGIDA PURA: a base é lugar de NPC e LOJA, não de pular entre
-    // carcaças. O lixo urbano que cai dentro do raio protegido (carros, entulho,
-    // marcas de fogo, fogueiras, panelas de pedra) sai do cenário; grama, árvores
-    // e postes de luz ficam (iluminação/vegetação não são refugo).
+    // IMPORTANT: Clean safe-zone debris BEFORE marking tilemap solid flags, so
+    // removed roadblock cars do NOT leave invisible solid walls inside base!
     {
         const float cleanR = safeZoneRadius;
         auto isDebris = [](int t) {
@@ -893,9 +861,51 @@ void Game::streamSceneryBuild() {
                 }),
             owDecor.scenery.end());
     }
-    setupResourceNodes();   // nós de coleta (madeira/pedra/ferro/prata/ouro)
-    setupAnimals();         // vida selvagem (veado/coelho/javali/lobo/passaro)
-    spawnCityFolk();        // civis que perambulam pela cidade (vida ambiente)
+
+    tilemap.clearSolidFlags();
+    for (const auto& o : owDecor.scenery) {
+        float rad = 0.0f;
+        switch (o.type) {
+            case 0:  rad = FIT_HOUSE    * o.scale * 0.46f; break;
+            case 1:  rad = FIT_BARRACKS * o.scale * 0.46f; break;
+            case 7:  rad = FIT_CASTLE   * o.scale * 0.40f; break;
+            case 8:  rad = FIT_WELL     * o.scale * 0.42f; break;
+            case 9:  rad = 70.0f * o.scale; break;
+            case 6:  rad = vehicleRadius(o.position.x, o.position.y, o.scale); break;
+            case 10: rad = 48.0f * o.scale; break;
+            case 14: rad = 46.0f * o.scale; break;
+            case 15: rad = 58.0f * o.scale; break;
+            case 16: rad = 30.0f * o.scale; break;
+            case 17: rad = 28.0f * o.scale; break;
+            case 18: rad = 46.0f * o.scale; break;
+            case 19: rad = 26.0f * o.scale; break;
+            case 20: rad = buildingRadius(o.position.x, o.position.y, o.scale); break;
+            case 21: continue;
+            case 22: continue;
+            case 28: rad = 40.0f * o.scale; break;
+            case 29: rad = 60.0f * o.scale; break;
+            case 31: rad = 30.0f * o.scale; break;
+            default: continue;
+        }
+        tilemap.markSolidAt(o.position, rad);
+    }
+
+    {
+        int st = 0, gr = 0;
+        for (const auto& o : owDecor.scenery) {
+            if (o.type==0||o.type==1||o.type==6||o.type==7||o.type==8||
+                o.type==9||o.type==10||(o.type>=14 && o.type<=20)) ++st;
+            if (o.type==11) ++gr;
+        }
+        TraceLog(LOG_INFO, "SCENERY zona=%s total=%d estruturas=%d grama=%d",
+                 getZoneInfo(currentZone).name.c_str(),
+                 (int)owDecor.scenery.size(), st, gr);
+    }
+    owDecorBuilt = true;
+    placeBaseShops();
+    setupResourceNodes();
+    setupAnimals();
+    spawnCityFolk();
 
     m_sceneryPostProcessNeeded = false;
 }

@@ -603,7 +603,9 @@ std::vector<unsigned char> AudioManager::buildMusicForZone(ZoneID zone, float du
 // â”€â”€â”€ Init / Shutdown â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 void AudioManager::init() {
-    InitAudioDevice();
+    if (initialized) return;
+    if (!IsAudioDeviceReady()) InitAudioDevice();
+    if (!IsAudioDeviceReady()) return;
     const int SR = 44100;
 
     // â”€â”€â”€ LASER â€” FM synthesis, sharp attack, 2200â†’400Hz sweep â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -611,8 +613,8 @@ void AudioManager::init() {
         // Blaster sci-fi punchy: SNAP transiente + sweep de pitch + corpo serra + cauda
         int N = (int)(SR * 0.20f);
         std::vector<float> s(N);
+        float phase = 0.0f;
         for (int i = 0; i < N; ++i) {
-            float t   = (float)i / SR;
             float pct = (float)i / N;
 
             // 1) Transiente de ataque (click branco bem curto ~3ms) — o "snap"
@@ -621,15 +623,17 @@ void AudioManager::init() {
 
             // 2) Corpo: sweep rapido de 1900Hz -> 280Hz (o "pew")
             float freq = 280.0f + 1620.0f * std::exp(-22.0f * pct);
+            phase += freq / SR;
+            if (phase >= 2.0f) phase -= 2.0f;
             float bodyEnv = std::exp(-9.0f * pct);
-            float ph   = fmodf(freq * t, 1.0f);
+            float ph   = fmodf(phase, 1.0f);
             float saw  = (2.0f * ph - 1.0f);                 // serra = grit
             float v    = saw * 0.34f * bodyEnv;
-            v += std::sin(2*kPI * freq * t) * 0.40f * bodyEnv;
+            v += std::sin(2*kPI * phase) * 0.40f * bodyEnv;
             // 3) Sub para dar peso
-            v += std::sin(2*kPI * (freq*0.5f) * t) * 0.18f * bodyEnv;
+            v += std::sin(2*kPI * phase * 0.5f) * 0.18f * bodyEnv;
             // 4) Brilho de alta no inicio
-            v += std::sin(2*kPI * freq * 2.0f * t) * 0.16f * std::exp(-30.0f*pct);
+            v += std::sin(2*kPI * phase * 2.0f) * 0.16f * std::exp(-30.0f*pct);
 
             s[i] = clamp1(click + v);
         }
@@ -663,6 +667,7 @@ void AudioManager::init() {
         // Impacto seco e satisfatorio: SNAP de impacto + ring metalico inarmonico
         int N = (int)(SR * 0.20f);
         std::vector<float> s(N);
+        float thumpPhase = 0.0f;
         for (int i = 0; i < N; ++i) {
             float t   = (float)i / SR;
             float pct = (float)i / N;
@@ -671,7 +676,9 @@ void AudioManager::init() {
             float punch = rnd() * std::exp(-300.0f * pct) * 0.95f;
             // Thump grave que cai rapido (peso do golpe)
             float thumpF = std::max(70.0f, 240.0f - t * 900.0f);
-            float thump  = std::sin(2*kPI * thumpF * t) * std::exp(-26.0f * pct) * 0.5f;
+            thumpPhase += thumpF / SR;
+            if (thumpPhase >= 1.0f) thumpPhase -= 1.0f;
+            float thump  = std::sin(2*kPI * thumpPhase) * std::exp(-26.0f * pct) * 0.5f;
 
             float env = std::exp(-13.0f * pct);
             float v = std::sin(2*kPI * 840.0f * t) * 0.30f;
@@ -859,8 +866,8 @@ void AudioManager::init() {
     {
         int N = (int)(SR * 1.25f);
         std::vector<float> s(N);
+        float phase = 0.0f;
         for (int i = 0; i < N; ++i) {
-            float t   = (float)i / SR;
             float pct = (float)i / N;
             float env = pct < 0.04f ? pct/0.04f : (pct > 0.88f ? (1.0f-pct)/0.12f : 0.97f);
             float freq;
@@ -870,9 +877,11 @@ void AudioManager::init() {
                 float p2 = (pct - 0.5f) * 2.0f;
                 freq = 75.0f + 1150.0f * (1.0f - std::exp(-3.2f * p2));
             }
-            float v = std::sin(2*kPI * freq * t) * 0.42f;
-            v += std::sin(2*kPI * freq * 1.5f * t) * 0.24f;
-            v += std::sin(2*kPI * freq * 0.5f * t) * 0.20f;
+            phase += freq / SR;
+            if (phase >= 2.0f) phase -= 2.0f;
+            float v = std::sin(2*kPI * phase) * 0.42f;
+            v += std::sin(2*kPI * phase * 1.5f) * 0.24f;
+            v += std::sin(2*kPI * phase * 0.5f) * 0.20f;
             v += rnd() * 0.10f;
             s[i] = clamp1(v * env);
         }
@@ -945,16 +954,18 @@ void AudioManager::init() {
     {
         int N = (int)(SR * 0.65f);
         std::vector<float> s(N);
+        float phase = 0.0f;
         for (int i = 0; i < N; ++i) {
             float t   = (float)i / SR;
             float pct = (float)i / N;
             float env = pct < 0.04f ? pct/0.04f : std::exp(-3.2f * (pct - 0.04f));
             float freq = 580.0f * std::exp(-2.4f * pct);
             float vibrato = 1.0f + 0.09f * std::sin(2*kPI * 22.0f * t);
-            float ph  = fmodf(freq * vibrato * t, 1.0f);
-            float v   = (2.0f*ph - 1.0f) * 0.52f;
+            phase += (freq * vibrato) / SR;
+            if (phase >= 1.0f) phase -= 1.0f;
+            float v   = (2.0f*phase - 1.0f) * 0.52f;
             v += rnd() * 0.38f;
-            float ph2 = fmodf(freq * 2.0f * vibrato * t, 1.0f);
+            float ph2 = fmodf(phase * 2.0f, 1.0f);
             v += (2.0f*ph2 - 1.0f) * 0.14f;
             s[i] = clamp1(v * env);
         }
@@ -987,16 +998,17 @@ void AudioManager::init() {
     {
         int N = (int)(SR * 0.88f);
         std::vector<float> s(N);
+        float phase = 0.0f;
         for (int i = 0; i < N; ++i) {
-            float t   = (float)i / SR;
             float pct = (float)i / N;
             float env = pct < 0.04f ? pct/0.04f : (pct > 0.92f ? (1.0f-pct)/0.08f : 1.0f);
             float freq = 200.0f * std::exp(std::log(9.0f) * pct);
-            float v = std::sin(2*kPI * freq * t) * 0.46f;
-            v += std::sin(2*kPI * freq * 2.0f * t) * 0.20f * pct;
-            v += std::sin(2*kPI * freq * 3.0f * t) * 0.12f * pct;
-            float ph = fmodf(freq * t, 1.0f);
-            v += (2.0f*ph - 1.0f) * 0.16f * pct;
+            phase += freq / SR;
+            if (phase >= 1.0f) phase -= 1.0f;
+            float v = std::sin(2*kPI * phase) * 0.46f;
+            v += std::sin(2*kPI * phase * 2.0f) * 0.20f * pct;
+            v += std::sin(2*kPI * phase * 3.0f) * 0.12f * pct;
+            v += (2.0f*phase - 1.0f) * 0.16f * pct;
             v += rnd() * 0.08f * pct;
             s[i] = clamp1(v * env);
         }
@@ -1049,22 +1061,28 @@ void AudioManager::init() {
     {   // PLAYER HURT
         int N = (int)(SR * 0.12f);
         std::vector<float> s(N);
+        float phase = 0.0f;
         for (int i = 0; i < N; ++i) {
-            float pct=(float)i/N; float t=(float)i/SR;
+            float pct=(float)i/N;
             float f=400.0f*std::exp(-4.0f*pct);
+            phase += f / SR;
+            if (phase >= 1.0f) phase -= 1.0f;
             float env=pct<0.02f?pct/0.02f:std::exp(-12.0f*(pct-0.02f));
-            s[i]=clamp1((std::sin(2*kPI*f*t)*0.6f+rnd()*0.1f)*env);
+            s[i]=clamp1((std::sin(2*kPI*phase)*0.6f+rnd()*0.1f)*env);
         }
         sfxPlayerHurt=sfxSynth(SR,N,s); SetSoundVolume(sfxPlayerHurt,0.70f);
     }
     {   // PLAYER DEATH
         int N = (int)(SR * 1.2f);
         std::vector<float> s(N);
+        float phase = 0.0f;
         for (int i = 0; i < N; ++i) {
-            float pct=(float)i/N; float t=(float)i/SR;
+            float pct=(float)i/N;
             float f=300.0f*std::exp(-3.5f*pct);
+            phase += f / SR;
+            if (phase >= 2.0f) phase -= 2.0f;
             float env=pct<0.04f?pct/0.04f:std::exp(-2.0f*(pct-0.04f));
-            float v=std::sin(2*kPI*f*t)*0.55f+std::sin(2*kPI*f*0.5f*t)*0.3f+rnd()*0.12f*std::exp(-6.0f*pct);
+            float v=std::sin(2*kPI*phase)*0.55f+std::sin(2*kPI*phase*0.5f)*0.3f+rnd()*0.12f*std::exp(-6.0f*pct);
             s[i]=clamp1(v*env);
         }
         sfxPlayerDeath=sfxSynth(SR,N,s); SetSoundVolume(sfxPlayerDeath,0.88f);
@@ -1091,12 +1109,18 @@ void AudioManager::init() {
     {   // EVOLVE -- sweep 100->900Hz
         int N = (int)(SR * 1.3f);
         std::vector<float> s(N);
+        float phase = 0.0f;
+        float modPhase = 0.0f;
         for (int i = 0; i < N; ++i) {
-            float pct=(float)i/N; float t=(float)i/SR;
+            float pct=(float)i/N;
             float f=100.0f*std::exp(std::log(9.0f)*pct);
-            float mod=std::sin(2*kPI*f*2.1f*t)*(1.5f-pct);
+            phase += f / SR;
+            if (phase >= 2.0f) phase -= 2.0f;
+            modPhase += (f * 2.1f) / SR;
+            if (modPhase >= 1.0f) modPhase -= 1.0f;
+            float mod=std::sin(2*kPI*modPhase)*(1.5f-pct);
             float env=pct<0.05f?pct/0.05f:(pct>0.88f?(1.0f-pct)/0.12f:1.0f);
-            s[i]=clamp1((std::sin(2*kPI*f*t+mod*2.0f)*0.5f+std::sin(2*kPI*f*1.5f*t)*0.2f*pct+rnd()*0.05f*pct)*env);
+            s[i]=clamp1((std::sin(2*kPI*phase+mod*2.0f)*0.5f+std::sin(2*kPI*phase*1.5f)*0.2f*pct+rnd()*0.05f*pct)*env);
         }
         sfxEvolve=sfxSynth(SR,N,s); SetSoundVolume(sfxEvolve,0.85f);
     }
@@ -1207,13 +1231,15 @@ void AudioManager::init() {
     {   // GHOST WAIL
         int N = (int)(SR * 1.1f);
         std::vector<float> s(N);
+        float phase = 0.0f;
         for (int i = 0; i < N; ++i) {
             float pct=(float)i/N; float t=(float)i/SR;
             float env=pct<0.08f?pct/0.08f:std::exp(-2.5f*(pct-0.08f));
             float f=680.0f*std::exp(-1.5f*pct);
             float vib=1.0f+0.12f*std::sin(2*kPI*7.5f*t);
-            float ph=fmodf(f*vib*t,1.0f);
-            s[i]=clamp1(((2.0f*ph-1.0f)*0.40f+rnd()*0.12f+std::sin(2*kPI*f*2.0f*vib*t)*0.12f)*env);
+            phase += (f*vib) / SR;
+            if (phase >= 1.0f) phase -= 1.0f;
+            s[i]=clamp1(((2.0f*phase-1.0f)*0.40f+rnd()*0.12f+std::sin(2*kPI*phase*2.0f)*0.12f)*env);
         }
         sfxGhostWail=sfxSynth(SR,N,s); SetSoundVolume(sfxGhostWail,0.65f);
     }
@@ -1252,11 +1278,14 @@ void AudioManager::init() {
     {   // PORTAL SUCK
         int N = (int)(SR * 0.60f);
         std::vector<float> s(N);
+        float phase = 0.0f;
         for (int i = 0; i < N; ++i) {
-            float pct=(float)i/N; float t=(float)i/SR;
+            float pct=(float)i/N;
             float f=120.0f-80.0f*pct;
+            phase += f / SR;
+            if (phase >= 2.0f) phase -= 2.0f;
             float env=pct<0.1f?pct/0.1f:(pct>0.85f?(1.0f-pct)/0.15f:1.0f);
-            s[i]=clamp1((std::sin(2*kPI*f*t)*0.40f+std::sin(2*kPI*f*1.5f*t)*0.18f+rnd()*0.12f*(1.0f-pct))*env);
+            s[i]=clamp1((std::sin(2*kPI*phase)*0.40f+std::sin(2*kPI*phase*1.5f)*0.18f+rnd()*0.12f*(1.0f-pct))*env);
         }
         sfxPortalSuck=sfxSynth(SR,N,s); SetSoundVolume(sfxPortalSuck,0.50f);
     }
@@ -1294,29 +1323,43 @@ void AudioManager::init() {
             SetMusicVolume(menuMusic, 0.58f);
         }
     }
+    initialized = true;
+    musicPlaying = false;
+    menuMusicPlaying = false;
 }
 
 void AudioManager::setZone(ZoneID zone) {
-    if (zone == currentMusicZone) return;
+    if (!initialized) return;
+    if (zone == currentMusicZone && musicPlaying) return;
     int oldIdx = (int)currentMusicZone;
     int newIdx = (int)zone;
-    if (musicLoaded[oldIdx]) StopMusicStream(bgMusic[oldIdx]);
+    if (newIdx < 0 || newIdx >= kNumZones) return;
+    if (oldIdx >= 0 && oldIdx < kNumZones && musicLoaded[oldIdx])
+        StopMusicStream(bgMusic[oldIdx]);
     currentMusicZone = zone;
     if (musicLoaded[newIdx]) {
-        SetMusicVolume(bgMusic[newIdx], 0.48f);
+        float vol = musicEnabled ? (inCombat ? 0.65f : 0.48f) : 0.0f;
+        SetMusicVolume(bgMusic[newIdx], vol);
         PlayMusicStream(bgMusic[newIdx]);
+        musicPlaying = true;
+    } else {
+        musicPlaying = false;
     }
 }
 
 void AudioManager::setCombat(bool fighting) {
+    if (!initialized) return;
     if (fighting == inCombat) return;
     inCombat = fighting;
     int idx = (int)currentMusicZone;
-    if (musicLoaded[idx])
-        SetMusicVolume(bgMusic[idx], fighting ? 0.65f : 0.48f);
+    if (idx >= 0 && idx < kNumZones && musicLoaded[idx]) {
+        float vol = musicEnabled ? (fighting ? 0.65f : 0.48f) : 0.0f;
+        SetMusicVolume(bgMusic[idx], vol);
+    }
 }
 
 void AudioManager::shutdown() {
+    if (!initialized) return;
     UnloadSound(sfxLaser);      UnloadSound(sfxEMP);
     UnloadSound(sfxMeleeSwing); UnloadSound(sfxMeleeImpact);
     UnloadSound(sfxHit);        UnloadSound(sfxHitHeavy);
@@ -1336,36 +1379,71 @@ void AudioManager::shutdown() {
     UnloadSound(sfxThunder);    UnloadSound(sfxCritHit);
     UnloadSound(sfxBossPhase);  UnloadSound(sfxPortalSuck);
     for (auto& r : sfxRicochets) UnloadSound(r);
-    for (int i = 0; i < kNumZones; ++i)
-        if (musicLoaded[i]) UnloadMusicStream(bgMusic[i]);
-    if (menuMusicLoaded) UnloadMusicStream(menuMusic);
-    CloseAudioDevice();
+    for (int i = 0; i < kAmbSlots; ++i) {
+        if (ambients[i].loaded) {
+            UnloadSound(ambients[i].snd);
+            ambients[i].loaded = false;
+        }
+    }
+    lastAmbientZone = -1;
+    for (int i = 0; i < kNumZones; ++i) {
+        if (musicLoaded[i]) {
+            UnloadMusicStream(bgMusic[i]);
+            musicLoaded[i] = false;
+        }
+    }
+    if (menuMusicLoaded) {
+        UnloadMusicStream(menuMusic);
+        menuMusicLoaded = false;
+    }
+    if (IsAudioDeviceReady()) CloseAudioDevice();
+    initialized = false;
+    musicPlaying = false;
+    menuMusicPlaying = false;
 }
 
 void AudioManager::updateMusic() {
-    for (int i = 0; i < kNumZones; ++i)
-        if (musicLoaded[i] && i == (int)currentMusicZone)
-            UpdateMusicStream(bgMusic[i]);
-    if (menuMusicLoaded) UpdateMusicStream(menuMusic);
+    if (!initialized) return;
+    int idx = (int)currentMusicZone;
+    if (musicPlaying && idx >= 0 && idx < kNumZones && musicLoaded[idx])
+        UpdateMusicStream(bgMusic[idx]);
+    if (menuMusicPlaying && menuMusicLoaded)
+        UpdateMusicStream(menuMusic);
 }
 
 void AudioManager::playMenuMusic() {
+    if (!initialized) return;
     if (menuMusicLoaded) {
         // Stop zone music if any
         for (int i = 0; i < kNumZones; ++i)
             if (musicLoaded[i]) StopMusicStream(bgMusic[i]);
+        musicPlaying = false;
+        SetMusicVolume(menuMusic, musicEnabled ? 0.58f : 0.0f);
         PlayMusicStream(menuMusic);
+        menuMusicPlaying = true;
     }
 }
 
 void AudioManager::stopMenuMusic() {
+    if (!initialized) return;
     if (menuMusicLoaded) StopMusicStream(menuMusic);
+    menuMusicPlaying = false;
+}
+
+void AudioManager::resetMenuMusic() {
+    if (!initialized) return;
+    if (menuMusicLoaded) {
+        StopMusicStream(menuMusic);
+        SeekMusicStream(menuMusic, 0.0f);
+    }
+    menuMusicPlaying = false;
 }
 
 // ── Controles de mute ────────────────────────────────────────────────────────
 void AudioManager::setMusicEnabled(bool b) {
     musicEnabled = b;
-    float zv = b ? 0.48f : 0.0f;
+    if (!initialized) return;
+    float zv = b ? (inCombat ? 0.65f : 0.48f) : 0.0f;
     for (int i = 0; i < kNumZones; ++i)
         if (musicLoaded[i]) SetMusicVolume(bgMusic[i], zv);
     if (menuMusicLoaded) SetMusicVolume(menuMusic, b ? 0.58f : 0.0f);
@@ -1373,11 +1451,12 @@ void AudioManager::setMusicEnabled(bool b) {
 
 void AudioManager::setAllSoundOn(bool b) {
     allSoundOn = b;
+    if (!initialized) return;
     SetMasterVolume(b ? 1.0f : 0.0f);  // master kill switch de TUDO
 }
 
 void AudioManager::playDeathCry() const {
-    if (!voiceEnabled) return;
+    if (!initialized || !voiceEnabled) return;
     PlaySound(sfxDeathCry);
 }
 
@@ -1385,63 +1464,66 @@ void AudioManager::playDeathCry() const {
 // soar identicos (copia local — nao altera o sound original do AudioManager).
 static void playPitched(Sound sfx, float lo, float hi) {
     Sound s = sfx;
-    SetSoundPitch(s, lo + (hi - lo) * (float)GetRandomValue(0, 1000) * 0.001f);
+    float u = (float)(audioRng()() % 1001) * 0.001f;
+    SetSoundPitch(s, lo + (hi - lo) * u);
     PlaySound(s);
 }
 
 // â”€â”€â”€ Play â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-void AudioManager::playLaser()         const { PlaySound(sfxLaser); }
-void AudioManager::playEMP()           const { PlaySound(sfxEMP); }
-void AudioManager::playHit()           const { playPitched(sfxHit,         0.93f, 1.07f); }
-void AudioManager::playHitHeavy()      const { playPitched(sfxHitHeavy,    0.90f, 1.10f); }
-void AudioManager::playHitAlien()      const { playPitched(sfxHitAlien,    0.95f, 1.05f); }
-void AudioManager::playExplosion()     const { PlaySound(sfxExplosion); }
-void AudioManager::playExplosionBig()  const { PlaySound(sfxExplosionBig); }
-void AudioManager::playPickup()        const { PlaySound(sfxPickup); }
-void AudioManager::playPickupCredits() const { PlaySound(sfxPickupCredits); }
-void AudioManager::playLevelUp()       const { PlaySound(sfxLevelUp); }
-void AudioManager::playShield()        const { PlaySound(sfxShield); }
-void AudioManager::playPortal()        const { PlaySound(sfxPortal); }
-void AudioManager::playFootstep()      const { PlaySound(sfxFootstep); }
-void AudioManager::playMeleeSwing()    const { playPitched(sfxMeleeSwing,  0.92f, 1.08f); }
-void AudioManager::playMeleeImpact()   const { playPitched(sfxMeleeImpact, 0.94f, 1.06f); }
-void AudioManager::playAlienScream()   const { PlaySound(sfxAlienScream); }
-void AudioManager::playBossRoar()      const { PlaySound(sfxBossRoar); }
-void AudioManager::playChargeUp()      const { PlaySound(sfxChargeUp); }
-void AudioManager::playBurst()         const { PlaySound(sfxBurst); }
-void AudioManager::playRicochet()      const { PlaySound(sfxRicochets[audioRng()() % 3]); }
+void AudioManager::playLaser()         const { if (!initialized) return; PlaySound(sfxLaser); }
+void AudioManager::playEMP()           const { if (!initialized) return; PlaySound(sfxEMP); }
+void AudioManager::playHit()           const { if (!initialized) return; playPitched(sfxHit,         0.93f, 1.07f); }
+void AudioManager::playHitHeavy()      const { if (!initialized) return; playPitched(sfxHitHeavy,    0.90f, 1.10f); }
+void AudioManager::playHitAlien()      const { if (!initialized) return; playPitched(sfxHitAlien,    0.95f, 1.05f); }
+void AudioManager::playExplosion()     const { if (!initialized) return; PlaySound(sfxExplosion); }
+void AudioManager::playExplosionBig()  const { if (!initialized) return; PlaySound(sfxExplosionBig); }
+void AudioManager::playPickup()        const { if (!initialized) return; PlaySound(sfxPickup); }
+void AudioManager::playPickupCredits() const { if (!initialized) return; PlaySound(sfxPickupCredits); }
+void AudioManager::playLevelUp()       const { if (!initialized) return; PlaySound(sfxLevelUp); }
+void AudioManager::playShield()        const { if (!initialized) return; PlaySound(sfxShield); }
+void AudioManager::playPortal()        const { if (!initialized) return; PlaySound(sfxPortal); }
+void AudioManager::playFootstep()      const { if (!initialized) return; PlaySound(sfxFootstep); }
+void AudioManager::playMeleeSwing()    const { if (!initialized) return; playPitched(sfxMeleeSwing,  0.92f, 1.08f); }
+void AudioManager::playMeleeImpact()   const { if (!initialized) return; playPitched(sfxMeleeImpact, 0.94f, 1.06f); }
+void AudioManager::playAlienScream()   const { if (!initialized) return; PlaySound(sfxAlienScream); }
+void AudioManager::playBossRoar()      const { if (!initialized) return; PlaySound(sfxBossRoar); }
+void AudioManager::playChargeUp()      const { if (!initialized) return; PlaySound(sfxChargeUp); }
+void AudioManager::playBurst()         const { if (!initialized) return; PlaySound(sfxBurst); }
+void AudioManager::playRicochet()      const { if (!initialized) return; PlaySound(sfxRicochets[audioRng()() % 3]); }
 
 // ── New contextual play methods ───────────────────────────────────────────────
 
 void AudioManager::playMeleeHit(bool isCrit)    const {
+    if (!initialized) return;
     if (isCrit) playPitched(sfxCritHit,       1.00f, 1.12f);
     else        playPitched(sfxMeleeImpact,   0.94f, 1.06f);
 }
-void AudioManager::playPlasmaShot()             const { PlaySound(sfxLaser); }
-void AudioManager::playShotgun()                const { PlaySound(sfxExplosion); }
-void AudioManager::playExplosion(bool large)    const { large ? PlaySound(sfxExplosionBig) : PlaySound(sfxExplosion); }
-void AudioManager::playEnemyHit()               const { playPitched(sfxHit, 0.93f, 1.07f); }
-void AudioManager::playEnemyDeath(bool isBoss)  const { isBoss ? PlaySound(sfxBossRoar) : PlaySound(sfxAlienScream); }
-void AudioManager::playPlayerHurt()             const { if (voiceEnabled) playPitched(sfxPlayerHurt, 0.95f, 1.05f); }
-void AudioManager::playPlayerDeath()            const { if (voiceEnabled) PlaySound(sfxPlayerDeath); }
-void AudioManager::playEvolve()                 const { PlaySound(sfxEvolve); }
-void AudioManager::playHeal()                   const { PlaySound(sfxHeal); }
+void AudioManager::playPlasmaShot()             const { if (!initialized) return; PlaySound(sfxLaser); }
+void AudioManager::playShotgun()                const { if (!initialized) return; PlaySound(sfxExplosion); }
+void AudioManager::playExplosion(bool large)    const { if (!initialized) return; large ? PlaySound(sfxExplosionBig) : PlaySound(sfxExplosion); }
+void AudioManager::playEnemyHit()               const { if (!initialized) return; playPitched(sfxHit, 0.93f, 1.07f); }
+void AudioManager::playEnemyDeath(bool isBoss)  const { if (!initialized) return; isBoss ? PlaySound(sfxBossRoar) : PlaySound(sfxAlienScream); }
+void AudioManager::playPlayerHurt()             const { if (!initialized || !voiceEnabled) return; playPitched(sfxPlayerHurt, 0.95f, 1.05f); }
+void AudioManager::playPlayerDeath()            const { if (!initialized || !voiceEnabled) return; PlaySound(sfxPlayerDeath); }
+void AudioManager::playEvolve()                 const { if (!initialized) return; PlaySound(sfxEvolve); }
+void AudioManager::playHeal()                   const { if (!initialized) return; PlaySound(sfxHeal); }
 void AudioManager::playItemPickup(int rarity)   const {
+    if (!initialized) return;
     if (rarity >= 5)      PlaySound(sfxItemLegendary);
     else if (rarity >= 3) PlaySound(sfxItemRare);
     else                  PlaySound(sfxPickup);
 }
-void AudioManager::playPortalOpen()             const { PlaySound(sfxPortal); }
-void AudioManager::playPortalClose()            const { PlaySound(sfxPortalClose); }
-void AudioManager::playSkillUnlock()            const { PlaySound(sfxSkillUnlock); }
-void AudioManager::playAchievement()            const { PlaySound(sfxAchievement); }
-void AudioManager::playGeyserErupt()            const { PlaySound(sfxGeyserErupt); }
-void AudioManager::playLavaDamage()             const { PlaySound(sfxLavaDmg); }
-void AudioManager::playGhostWail()              const { PlaySound(sfxGhostWail); }
-void AudioManager::playThunder()                const { PlaySound(sfxThunder); }
-void AudioManager::playCritHit()                const { PlaySound(sfxCritHit); }
-void AudioManager::playBossPhase()              const { PlaySound(sfxBossPhase); }
+void AudioManager::playPortalOpen()             const { if (!initialized) return; PlaySound(sfxPortal); }
+void AudioManager::playPortalClose()            const { if (!initialized) return; PlaySound(sfxPortalClose); }
+void AudioManager::playSkillUnlock()            const { if (!initialized) return; PlaySound(sfxSkillUnlock); }
+void AudioManager::playAchievement()            const { if (!initialized) return; PlaySound(sfxAchievement); }
+void AudioManager::playGeyserErupt()            const { if (!initialized) return; PlaySound(sfxGeyserErupt); }
+void AudioManager::playLavaDamage()             const { if (!initialized) return; PlaySound(sfxLavaDmg); }
+void AudioManager::playGhostWail()              const { if (!initialized) return; PlaySound(sfxGhostWail); }
+void AudioManager::playThunder()                const { if (!initialized) return; PlaySound(sfxThunder); }
+void AudioManager::playCritHit()                const { if (!initialized) return; PlaySound(sfxCritHit); }
+void AudioManager::playBossPhase()              const { if (!initialized) return; PlaySound(sfxBossPhase); }
 
 // ── Ambient helpers ───────────────────────────────────────────────────────────
 
@@ -1547,6 +1629,7 @@ void AudioManager::setupAmbientForZone(int zoneId) {
 }
 
 void AudioManager::updateAmbient(float dt, int zoneId) {
+    if (!initialized) return;
     setupAmbientForZone(zoneId);
     for(int i=0;i<kAmbSlots;++i){
         if(!ambients[i].loaded) continue;

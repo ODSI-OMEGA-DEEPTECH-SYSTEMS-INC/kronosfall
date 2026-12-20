@@ -12,8 +12,9 @@ Particle::Particle(Vector2 pos, Vector2 vel, Color col, float rad, float life,
 void Particle::update(float dt) {
     position.x += velocity.x * dt;
     position.y += velocity.y * dt;
-    velocity.x *= drag;
-    velocity.y *= drag;
+    float df = std::pow(drag, dt * 60.0f);
+    velocity.x *= df;
+    velocity.y *= df;
     velocity.y += gravity * dt;
     rotation   += rotSpeed * dt;
     lifetime   -= dt;
@@ -111,10 +112,10 @@ void ParticleSystem::spawnExplosion(Vector2 pos, Color color, int count) {
     spawnShockwave(pos, color);
 
     for (int i = 0; i < count; ++i) {
-        float angle = GetRandomValue(0, 360) * DEG2RAD;
-        float speed = GetRandomValue(100, 350);
+        float angle = (float)GetRandomValue(0, 360) * DEG2RAD;
+        float speed = (float)GetRandomValue(100, 350);
         Vector2 vel = {std::cos(angle) * speed, std::sin(angle) * speed};
-        float life  = GetRandomValue(4, 10) / 10.0f;
+        float life  = (float)GetRandomValue(4, 10) / 10.0f;
         bool  glowing = (i % 3 == 0);
 
         // Mix sparks and circles
@@ -123,8 +124,8 @@ void ParticleSystem::spawnExplosion(Vector2 pos, Color color, int count) {
     }
     // White flash particles
     for (int i = 0; i < 5; ++i) {
-        float angle = GetRandomValue(0, 360) * DEG2RAD;
-        float speed = GetRandomValue(50, 180);
+        float angle = (float)GetRandomValue(0, 360) * DEG2RAD;
+        float speed = (float)GetRandomValue(50, 180);
         Vector2 vel = {std::cos(angle) * speed, std::sin(angle) * speed};
         particles.emplace_back(pos, vel, WHITE, (float)GetRandomValue(4, 10), 0.2f,
                                ParticleShape::Circle, true);
@@ -138,8 +139,8 @@ void ParticleSystem::spawnHit(Vector2 pos, Color color, int count) {
     particles.push_back(flash);
 
     for (int i = 0; i < count; ++i) {
-        float angle = GetRandomValue(0, 360) * DEG2RAD;
-        float speed = GetRandomValue(60, 220);
+        float angle = (float)GetRandomValue(0, 360) * DEG2RAD;
+        float speed = (float)GetRandomValue(60, 220);
         Vector2 vel = {std::cos(angle) * speed, std::sin(angle) * speed};
         ParticleShape s = (i % 3 == 0) ? ParticleShape::Spark : ParticleShape::Circle;
         Particle p(pos, vel, color, (float)GetRandomValue(2, 6), 0.35f, s, true);
@@ -148,8 +149,8 @@ void ParticleSystem::spawnHit(Vector2 pos, Color color, int count) {
     }
     // Tiny white sparks (velozes, finos)
     for (int i = 0; i < 5; ++i) {
-        float angle = GetRandomValue(0, 360) * DEG2RAD;
-        float speed = GetRandomValue(160, 320);
+        float angle = (float)GetRandomValue(0, 360) * DEG2RAD;
+        float speed = (float)GetRandomValue(160, 320);
         Vector2 vel = {std::cos(angle) * speed, std::sin(angle) * speed};
         Particle p(pos, vel, WHITE, 2.0f, 0.16f, ParticleShape::Spark, true);
         p.drag = 0.86f;
@@ -160,8 +161,8 @@ void ParticleSystem::spawnHit(Vector2 pos, Color color, int count) {
 void ParticleSystem::spawnLevelUp(Vector2 pos, int count) {
     spawnShockwave(pos, GOLD);
     for (int i = 0; i < count; ++i) {
-        float angle = GetRandomValue(0, 360) * DEG2RAD;
-        float speed = GetRandomValue(100, 400);
+        float angle = (float)GetRandomValue(0, 360) * DEG2RAD;
+        float speed = (float)GetRandomValue(100, 400);
         Vector2 vel = {std::cos(angle) * speed, std::sin(angle) * speed - 50.0f};
         Color col = (i % 3 == 0) ? WHITE :
                     (i % 3 == 1) ? GOLD : Color{255, 200, 50, 255};
@@ -172,8 +173,8 @@ void ParticleSystem::spawnLevelUp(Vector2 pos, int count) {
 
 void ParticleSystem::spawnElectric(Vector2 pos, Color color, int count) {
     for (int i = 0; i < count; ++i) {
-        float angle = GetRandomValue(0, 360) * DEG2RAD;
-        float speed = GetRandomValue(80, 280);
+        float angle = (float)GetRandomValue(0, 360) * DEG2RAD;
+        float speed = (float)GetRandomValue(80, 280);
         Vector2 vel = {std::cos(angle) * speed, std::sin(angle) * speed};
         particles.emplace_back(pos, vel, color, (float)GetRandomValue(2, 5), 0.5f,
                                ParticleShape::Spark, true);
@@ -182,8 +183,8 @@ void ParticleSystem::spawnElectric(Vector2 pos, Color color, int count) {
 
 void ParticleSystem::spawnBloodSparks(Vector2 pos, Color color, int count) {
     for (int i = 0; i < count; ++i) {
-        float angle = GetRandomValue(-30, 210) * DEG2RAD; // upward arc
-        float speed = GetRandomValue(80, 300);
+        float angle = (float)GetRandomValue(-30, 210) * DEG2RAD; // upward arc
+        float speed = (float)GetRandomValue(80, 300);
         Vector2 vel = {std::cos(angle) * speed, std::sin(angle) * speed - 80.0f};
         particles.emplace_back(pos, vel, color, (float)GetRandomValue(2, 6), 0.5f,
                                ParticleShape::Spark, false);
@@ -194,7 +195,7 @@ void ParticleSystem::spawnShockwave(Vector2 pos, Color color) {
     // Fake shockwave: many particles in ring at high speed
     for (int i = 0; i < 24; ++i) {
         float angle = (float)i / 24.0f * 360.0f * DEG2RAD;
-        float speed = GetRandomValue(200, 400);
+        float speed = (float)GetRandomValue(200, 400);
         Vector2 vel = {std::cos(angle) * speed, std::sin(angle) * speed};
         particles.emplace_back(pos, vel, color, (float)GetRandomValue(3, 6), 0.25f,
                                ParticleShape::Circle, true);
@@ -547,17 +548,20 @@ void ParticleSystem::spawnAshDrift(Vector2 pos) {
 // ─── Update / Render ─────────────────────────────────────────────────────────
 
 void ParticleSystem::update(float dt) {
-    for (auto it = particles.begin(); it != particles.end();) {
-        it->update(dt);
-        if (!it->active) it = particles.erase(it);
-        else ++it;
+    for (size_t i = 0; i < particles.size();) {
+        particles[i].update(dt);
+        if (!particles[i].active) {
+            particles[i] = particles.back();
+            particles.pop_back();
+        } else {
+            ++i;
+        }
     }
-    // Teto de seguranca: nunca mais que ~1400 particulas vivas (descarta as
-    // mais antigas) — protege o FPS em explosoes/ondas grandes.
+    // Teto de seguranca: nunca mais que ~1400 particulas vivas —
+    // protege o FPS em explosoes/ondas grandes.
     const size_t kMaxParticles = 1400;
     if (particles.size() > kMaxParticles)
-        particles.erase(particles.begin(),
-                        particles.begin() + (particles.size() - kMaxParticles));
+        particles.resize(kMaxParticles);
 }
 
 void ParticleSystem::render() const {

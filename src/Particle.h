@@ -33,6 +33,7 @@ public:
     float         drag     = 0.93f;
     float         scaleEnd = 1.0f;  // scale multiplier at end of life (for expanding rings)
 
+    Particle() = default;
     Particle(Vector2 pos, Vector2 vel, Color col, float rad, float life,
              ParticleShape s = ParticleShape::Circle, bool glowing = false);
 

@@ -236,7 +236,7 @@ void Background::drawSky(int screenW, int screenH, ZoneID zone) const {
             Color au = (zone == ZoneID::DarkForest) ? Color{40,120,80,255}
                      : (zone == ZoneID::AbandonedManor) ? Color{120,40,120,255}
                                                         : Color{60,90,140,255};
-            DrawEllipse((int)ax, (int)ay, (int)aw, 40, ColorAlpha(au, pulse));
+            DrawEllipse((int)ax, (int)ay, aw, 40.0f, ColorAlpha(au, pulse));
         }
     }
 
@@ -247,7 +247,7 @@ void Background::drawSky(int screenW, int screenH, ZoneID zone) const {
         float w = 80.0f + (float)(i * 30 % 80);
         float h = 18.0f + (float)(i * 7 % 20);
         float alpha = 0.06f + 0.04f * std::sin(time * 0.5f + i);
-        DrawEllipse((int)x, (int)y, (int)w, (int)h, ColorAlpha({50,30,20,255}, alpha));
+        DrawEllipse((int)x, (int)y, w, h, ColorAlpha({50,30,20,255}, alpha));
     }
 
     // Distant explosions / fires on horizon (LA Ruins only)
