@@ -68,3 +68,5 @@ server/game-server/saves/
 # Unused/orphan assets
 resources/models/bridge_diffuse.png
 resources/models/greenman_sword.glb
+
+dist/

@@ -1,6 +1,9 @@
 #include "Player.h"
+#include "UiFont.h"
 #include "Effects.h"
+#include "UiFont.h"
 #include "SkillTree.h"
+#include "UiFont.h"
 #include <cmath>
 #include <string>
 #include <algorithm>
@@ -870,17 +873,17 @@ void Player::drawInventory() const {
     DrawRectangle(PX,PY,PW,PH, ColorAlpha(Color{10,12,24,255},0.97f));
     DrawRectangleLinesEx({(float)PX,(float)PY,(float)PW,(float)PH},2.0f, ColorAlpha(C_cyan,0.7f));
     DrawRectangle(PX,PY,PW,34, ColorAlpha(Color{0,180,220,255},0.14f));
-    DrawText("INVENTARIO", PX+16, PY+9, 20, C_cyan);
-    DrawText("clique p/ selecionar/equipar/usar  |  [I] fechar  [U] upgrade  [R] fundir",
+    UiFont::draw("INVENTARIO", PX+16, PY+9, 20, C_cyan);
+    UiFont::draw("clique p/ selecionar/equipar/usar  |  [I] fechar  [U] upgrade  [R] fundir",
              PX+170, PY+12, 12, ColorAlpha(WHITE,0.55f));
     DrawRectangle(PX+PW-32, PY+6, 24, 24, ColorAlpha(Color{200,40,40,255},0.55f));
     DrawRectangleLinesEx({(float)(PX+PW-32),(float)(PY+6),24,24}, 1.0f, Color{255,120,120,255});
-    DrawText("X", PX+PW-25, PY+9, 18, WHITE);
+    UiFont::draw("X", PX+PW-25, PY+9, 18, WHITE);
 
     // ===== ESQUERDA: stats + slots equipados =====
     int lx=PX+18, ly=PY+50;
-    DrawText("PERSONAGEM", lx, ly, 15, C_gold); ly+=22;
-    auto stat=[&](const char* a,const char* b,Color col){ DrawText(a,lx,ly,13,ColorAlpha(WHITE,0.6f)); DrawText(b,lx+120,ly,13,col); ly+=17; };
+    UiFont::draw("PERSONAGEM", lx, ly, 15, C_gold); ly+=22;
+    auto stat=[&](const char* a,const char* b,Color col){ UiFont::draw(a,lx,ly,13,ColorAlpha(WHITE,0.6f)); UiFont::draw(b,lx+120,ly,13,col); ly+=17; };
     stat("NIVEL",    TextFormat("%d",level),                  C_gold);
     stat("HP",       TextFormat("%.0f/%.0f",health,maxHealth),C_green);
     stat("DANO",     TextFormat("%.0f",attackDamage),         Color{255,100,80,255});
@@ -888,7 +891,7 @@ void Player::drawInventory() const {
     stat("VELOC.",   TextFormat("%.0f",speed),                Color{255,200,80,255});
     stat("CREDITOS", TextFormat("$%d",credits),               C_gold);
     ly+=10;
-    DrawText("EQUIPADO", lx, ly, 15, C_gold); ly+=24;
+    UiFont::draw("EQUIPADO", lx, ly, 15, C_gold); ly+=24;
 
     const Equipment* eqs[3]={&equippedWeapon,&equippedArmor,&equippedImplant};
     const char* enames[3]={"ARMA","ARMADURA","IMPLANTE"};
@@ -906,16 +909,16 @@ void Player::drawInventory() const {
         DrawRectangle(sx+6,sy+6,ib,ib, ColorAlpha(BLACK,0.5f));
         DrawRectangleLinesEx({(float)(sx+6),(float)(sy+6),(float)ib,(float)ib},1.0f, ColorAlpha(accent,0.5f));
         invGearIcon(sx+6+ib*0.5f, sy+6+ib*0.5f, ib*0.78f, eslot[s], e.isEmpty()?ColorAlpha(WHITE,0.16f):e.color);
-        DrawText(TextFormat("[%d] %s",s+1,enames[s]), sx+ib+16, sy+8, 12, ColorAlpha(accent,0.9f));
+        UiFont::draw(TextFormat("[%d] %s",s+1,enames[s]), sx+ib+16, sy+8, 12, ColorAlpha(accent,0.9f));
         if(e.isEmpty()){
-            DrawText("vazio", sx+ib+16, sy+34, 16, ColorAlpha(DARKGRAY,0.9f));
+            UiFont::draw("vazio", sx+ib+16, sy+34, 16, ColorAlpha(DARKGRAY,0.9f));
         } else {
-            DrawText(e.name.c_str(), sx+ib+16, sy+26, 15, e.color);
-            DrawText(TextFormat("%s +%.0f   %s +%.1f", p1n[s], e.getEffectivePrimary(), p2n[s], e.getEffectiveSecondary()),
+            UiFont::draw(e.name.c_str(), sx+ib+16, sy+26, 15, e.color);
+            UiFont::draw(TextFormat("%s +%.0f   %s +%.1f", p1n[s], e.getEffectivePrimary(), p2n[s], e.getEffectiveSecondary()),
                      sx+ib+16, sy+46, 12, ColorAlpha(WHITE,0.8f));
-            DrawText(TextFormat("T%d",e.tier), sx+sw-30, sy+8, 11, ColorAlpha(C_gold,0.8f));
-            for(int st=0;st<3;st++) DrawText("*", sx+ib+16+st*10, sy+62, 12, st<e.upgradeLevel?C_gold:ColorAlpha(DARKGRAY,0.5f));
-            if(e.canUpgrade() && sel) DrawText(TextFormat("[U] $%d",e.upgradeCost()), sx+sw-92, sy+62, 11, C_gold);
+            UiFont::draw(TextFormat("T%d",e.tier), sx+sw-30, sy+8, 11, ColorAlpha(C_gold,0.8f));
+            for(int st=0;st<3;st++) UiFont::draw("*", sx+ib+16+st*10, sy+62, 12, st<e.upgradeLevel?C_gold:ColorAlpha(DARKGRAY,0.5f));
+            if(e.canUpgrade() && sel) UiFont::draw(TextFormat("[U] $%d",e.upgradeCost()), sx+sw-92, sy+62, 11, C_gold);
         }
     }
 
@@ -925,7 +928,7 @@ void Player::drawInventory() const {
     auto cellAt=[&](int idx,int baseY)->Rectangle{ int r=idx/cols, c2=idx%cols;
         return Rectangle{ (float)(gx+c2*(cell+gap)), (float)(baseY+r*(cell+gap)), (float)cell,(float)cell }; };
 
-    DrawText("EQUIPAMENTOS COLETADOS   [SETAS] navegar   [T] equipar", gx, gy, 14, C_gold); gy+=22;
+    UiFont::draw("EQUIPAMENTOS COLETADOS   [SETAS] navegar   [T] equipar", gx, gy, 14, C_gold); gy+=22;
     int gearRows=2;
     for(int i=0;i<gearRows*cols;i++){
         Rectangle cr=cellAt(i,gy);
@@ -935,16 +938,16 @@ void Player::drawInventory() const {
             DrawRectangle((int)cr.x,(int)cr.y,(int)cr.width,(int)cr.height, ColorAlpha(e.color,sel?0.28f:0.10f));
             DrawRectangleLinesEx(cr, sel?2.5f:1.0f, sel?e.color:ColorAlpha(e.color,0.6f));
             invGearIcon(cr.x+cr.width*0.5f, cr.y+cr.height*0.42f, cell*0.62f, e.slot, e.color);
-            DrawText(TextFormat("T%d",e.tier), (int)cr.x+4, (int)(cr.y+cr.height)-13, 10, ColorAlpha(C_gold,0.9f));
+            UiFont::draw(TextFormat("T%d",e.tier), (int)cr.x+4, (int)(cr.y+cr.height)-13, 10, ColorAlpha(C_gold,0.9f));
             const char* sn=(e.slot==EquipSlot::Weapon)?"ARM":(e.slot==EquipSlot::Armor)?"DEF":"IMP";
-            DrawText(sn, (int)(cr.x+cr.width)-MeasureText(sn,10)-4, (int)(cr.y+cr.height)-13, 10, ColorAlpha(C_cyan,0.85f));
+            UiFont::draw(sn, (int)(cr.x+cr.width)-UiFont::measure(sn,10)-4, (int)(cr.y+cr.height)-13, 10, ColorAlpha(C_cyan,0.85f));
         } else {
             DrawRectangleLinesEx(cr,1.0f, ColorAlpha(C_cyan,0.15f));
         }
     }
     gy += gearRows*(cell+gap) + 14;
 
-    DrawText("ITENS COLETADOS   [Q/E] navegar   [F] usar   [R] fundir 3x iguais", gx, gy, 14, C_gold); gy+=22;
+    UiFont::draw("ITENS COLETADOS   [Q/E] navegar   [F] usar   [R] fundir 3x iguais", gx, gy, 14, C_gold); gy+=22;
     int itemRows=3;
     int tcount[ITEM_TYPE_COUNT]={};
     for(const auto& it:inventory){ int t=(int)it.type; if(t>=0&&t<ITEM_TYPE_COUNT) tcount[t]++; }
@@ -958,7 +961,7 @@ void Player::drawInventory() const {
             invItemIcon(cr.x+cr.width*0.5f, cr.y+cr.height*0.42f, cell*0.62f, it.type, it.color);
             int ti=(int)it.type;
             int tc=(ti>=0 && ti<ITEM_TYPE_COUNT) ? tcount[ti] : 0;
-            if(tc>=2) DrawText(TextFormat("x%d",tc), (int)(cr.x+cr.width)-22, (int)cr.y+4, 11, tc>=3?C_gold:ColorAlpha(C_gold,0.6f));
+            if(tc>=2) UiFont::draw(TextFormat("x%d",tc), (int)(cr.x+cr.width)-22, (int)cr.y+4, 11, tc>=3?C_gold:ColorAlpha(C_gold,0.6f));
         } else {
             DrawRectangleLinesEx(cr,1.0f, ColorAlpha(C_cyan,0.15f));
         }
@@ -968,7 +971,7 @@ void Player::drawInventory() const {
     // Detalhe do item selecionado
     if(selectedInvItem>=0 && selectedInvItem<(int)inventory.size()){
         const Item& it=inventory[selectedInvItem];
-        DrawText(it.name.c_str(), gx, gy, 16, it.color);
+        UiFont::draw(it.name.c_str(), gx, gy, 16, it.color);
         const char* hint="";
         switch(it.type){
             case ItemType::HealthPack: hint="+30 HP"; break;
@@ -980,7 +983,7 @@ void Player::drawInventory() const {
             case ItemType::WeaponPart: hint="+$20"; break;
             default: break;
         }
-        DrawText(TextFormat("[F] usar:  %s", hint), gx, gy+20, 13, ColorAlpha(WHITE,0.85f));
+        UiFont::draw(TextFormat("[F] usar:  %s", hint), gx, gy+20, 13, ColorAlpha(WHITE,0.85f));
     }
 }
 
@@ -1515,7 +1518,7 @@ void Player::renderSpeech() const {
         alpha = (speech.duration - speech.timer) / 0.2f;   // fade in
 
     const char* txt = speech.text.c_str();
-    int tw  = MeasureText(txt, 13);
+    int tw  = UiFont::measure(txt, 13);
     int bw  = tw + 16;
     int bh  = 24;
     int bx  = (int)(position.x - bw/2);
@@ -1532,7 +1535,7 @@ void Player::renderSpeech() const {
         {(float)(bx + bw/2),     (float)(by + bh + 8)},
         ColorAlpha({10, 20, 40, 255}, 0.82f * alpha)
     );
-    DrawText(txt, bx + 8, by + 5, 13, ColorAlpha(speech.color, alpha));
+    UiFont::draw(txt, bx + 8, by + 5, 13, ColorAlpha(speech.color, alpha));
 }
 
 void Player::onKill() {

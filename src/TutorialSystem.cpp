@@ -1,4 +1,5 @@
 #include "TutorialSystem.h"
+#include "UiFont.h"
 #include <cmath>
 #include <algorithm>
 
@@ -244,29 +245,29 @@ void TutorialSystem::renderCurrentHint(int screenW, int screenH) const {
                              2.5f, ColorAlpha(Color{0,200,255,255}, alpha));
 
         // Titulo
-        int tw = MeasureText(h.title.c_str(), 24);
-        DrawText(h.title.c_str(), px+(pw-tw)/2, py+20, 24, ColorAlpha(Color{0,220,255,255}, alpha));
+        int tw = UiFont::measure(h.title.c_str(), 24);
+        UiFont::draw(h.title.c_str(), px+(pw-tw)/2, py+20, 24, ColorAlpha(Color{0,220,255,255}, alpha));
 
         // Linha
         DrawLine(px+20, py+52, px+pw-20, py+52, ColorAlpha(Color{0,180,255,100}, alpha));
 
         // Texto
-        DrawText(h.text.c_str(), px+30, py+62, 14, ColorAlpha(WHITE, alpha));
+        UiFont::draw(h.text.c_str(), px+30, py+62, 14, ColorAlpha(WHITE, alpha));
 
         // Logotipo KRONOSFALL
-        int lw = MeasureText("KRONOSFALL", 36);
-        DrawText("KRONOSFALL", px+(pw-lw)/2, py+100, 36, ColorAlpha(Color{0,200,255,255}, alpha));
+        int lw = UiFont::measure("KRONOSFALL", 36);
+        UiFont::draw("KRONOSFALL", px+(pw-lw)/2, py+100, 36, ColorAlpha(Color{0,200,255,255}, alpha));
 
         // Key prompt piscando
         bool blink = (int)(GetTime() * 2) % 2 == 0;
         if (blink) {
-            int kw = MeasureText(h.key.c_str(), 14);
-            DrawText(h.key.c_str(), px+(pw-kw)/2, py+ph-30, 14,
+            int kw = UiFont::measure(h.key.c_str(), 14);
+            UiFont::draw(h.key.c_str(), px+(pw-kw)/2, py+ph-30, 14,
                      ColorAlpha(Color{0,200,255,255}, alpha));
         }
 
         // Skip
-        DrawText("[F1] Pular Tutorial", px+10, py+ph-18, 10, ColorAlpha(GRAY, alpha * 0.6f));
+        UiFont::draw("[F1] Pular Tutorial", px+10, py+ph-18, 10, ColorAlpha(GRAY, alpha * 0.6f));
         return;
     }
 
@@ -284,27 +285,27 @@ void TutorialSystem::renderCurrentHint(int screenW, int screenH) const {
     int total = (int)hints.size() - 1; // exclude Welcome
     int done  = completedCount;
     std::string prog = std::to_string(done) + "/" + std::to_string(total);
-    DrawText(prog.c_str(), px+pw-40, py+6, 10, ColorAlpha(GRAY, alpha));
+    UiFont::draw(prog.c_str(), px+pw-40, py+6, 10, ColorAlpha(GRAY, alpha));
 
     // Titulo
-    DrawText(h.title.c_str(), px+10, py+8, 14, ColorAlpha(h.keyColor, alpha));
+    UiFont::draw(h.title.c_str(), px+10, py+8, 14, ColorAlpha(h.keyColor, alpha));
     DrawLine(px+8, py+26, px+pw-8, py+26, ColorAlpha(h.keyColor, alpha * 0.3f));
 
     // Texto
-    DrawText(h.text.c_str(), px+10, py+32, 12, ColorAlpha(WHITE, alpha * 0.9f));
+    UiFont::draw(h.text.c_str(), px+10, py+32, 12, ColorAlpha(WHITE, alpha * 0.9f));
 
     // Key badge
     if (!h.key.empty()) {
-        int kw = MeasureText(h.key.c_str(), 12) + 16;
+        int kw = UiFont::measure(h.key.c_str(), 12) + 16;
         int kx = px+10, ky = py+ph-28;
         DrawRectangle(kx, ky, kw, 20, ColorAlpha(h.keyColor, alpha * 0.25f));
         DrawRectangleLinesEx({(float)kx,(float)ky,(float)kw,20.0f}, 1.0f,
                               ColorAlpha(h.keyColor, alpha * 0.7f));
-        DrawText(h.key.c_str(), kx+8, ky+4, 12, ColorAlpha(h.keyColor, alpha));
+        UiFont::draw(h.key.c_str(), kx+8, ky+4, 12, ColorAlpha(h.keyColor, alpha));
     }
 
     // Skip
-    DrawText("[F1] Pular", px+pw-70, py+ph-16, 9, ColorAlpha(GRAY, alpha * 0.5f));
+    UiFont::draw("[F1] Pular", px+pw-70, py+ph-16, 9, ColorAlpha(GRAY, alpha * 0.5f));
 
     // Seta animada
     if (h.hasArrow && (h.arrowTarget.x != 0 || h.arrowTarget.y != 0)) {
@@ -340,14 +341,14 @@ void TutorialSystem::renderCompletionBadge(int screenW, int screenH) const {
                          2.0f, ColorAlpha(Color{0,255,120,255}, alpha));
 
     const char* title = "TUTORIAL CONCLUIDO!";
-    int tw = MeasureText(title, 22);
-    DrawText(title, px+(pw-tw)/2, py+12, 22, ColorAlpha(Color{0,255,150,255}, alpha));
+    int tw = UiFont::measure(title, 22);
+    UiFont::draw(title, px+(pw-tw)/2, py+12, 22, ColorAlpha(Color{0,255,150,255}, alpha));
 
     const char* reward = "+500 XP   +100 CREDITOS";
-    int rw = MeasureText(reward, 16);
-    DrawText(reward, px+(pw-rw)/2, py+44, 16, ColorAlpha(Color{255,220,0,255}, alpha));
+    int rw = UiFont::measure(reward, 16);
+    UiFont::draw(reward, px+(pw-rw)/2, py+44, 16, ColorAlpha(Color{255,220,0,255}, alpha));
 
     const char* sub = "Boa sorte, operativo.";
-    int sw = MeasureText(sub, 13);
-    DrawText(sub, px+(pw-sw)/2, py+68, 13, ColorAlpha(WHITE, alpha * 0.7f));
+    int sw = UiFont::measure(sub, 13);
+    UiFont::draw(sub, px+(pw-sw)/2, py+68, 13, ColorAlpha(WHITE, alpha * 0.7f));
 }

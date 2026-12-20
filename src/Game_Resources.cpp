@@ -176,9 +176,9 @@ void Game::renderResourceNodes() const {
         if (i == nearResourceIdx) {
             DrawCircleLines((int)x, (int)y, 22.0f, ColorAlpha(c, 0.8f));
             const char* lbl = TextFormat("[H] Minerar %s (%d)", resourceName(n.type), n.amount);
-            int w = MeasureText(lbl, 11);
+            int w = UiFont::measure(lbl, 11);
             DrawRectangle((int)x - w/2 - 4, (int)y - 46, w + 8, 16, ColorAlpha(BLACK, 0.7f));
-            DrawText(lbl, (int)x - w/2, (int)y - 44, 11, c);
+            UiFont::draw(lbl, (int)x - w/2, (int)y - 44, 11, c);
             if (n.harvestProg > 0.0f) {
                 DrawRectangle((int)x - 20, (int)y - 28, 40, 5, ColorAlpha(BLACK, 0.6f));
                 DrawRectangle((int)x - 20, (int)y - 28, (int)(40 * n.harvestProg), 5, c);
@@ -203,9 +203,9 @@ void Game::drawResourceHUD() const {
         DrawRectangle(ix, py + 6, 10, 10, c);
         DrawRectangleLinesEx({(float)ix, (float)(py+6), 10.0f, 10.0f}, 1,
                              ColorAlpha(WHITE, 0.3f));
-        DrawText(TextFormat("%d", playerResources[i]), ix + 15, py + 3, 13,
+        UiFont::draw(TextFormat("%d", playerResources[i]), ix + 15, py + 3, 13,
                  ColorAlpha(WHITE, 0.95f));
-        DrawText(resourceName(t), ix, py + 24, 10, ColorAlpha(c, 0.95f));
+        UiFont::draw(resourceName(t), ix, py + 24, 10, ColorAlpha(c, 0.95f));
     }
 }
 

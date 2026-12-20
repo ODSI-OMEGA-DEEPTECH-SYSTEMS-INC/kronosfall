@@ -1,4 +1,5 @@
 #include "WorldEvent.h"
+#include "UiFont.h"
 #include <algorithm>
 #include <cmath>
 
@@ -292,14 +293,14 @@ void WorldEventManager::renderHUD(int screenW, int screenH) const {
     DrawRectangleLinesEx({ (float)x, (float)y, (float)w, (float)h }, 1.5f, ColorAlpha(accent, 0.85f * pulse));
 
     const char* title = eventFallbackTitle(current.type);
-    DrawText(title, x + 8, y + 6, 12, accent);
+    UiFont::draw(title, x + 8, y + 6, 12, accent);
 
     const char* timeStr = TextFormat("%.0fs", std::max(0.0f, current.timer));
-    int tw = MeasureText(timeStr, 12);
+    int tw = UiFont::measure(timeStr, 12);
     Color timeCol = current.timer < 15.0f ? Color{255, 80, 80, 255} : Color{220, 230, 240, 255};
-    DrawText(timeStr, x + w - tw - 8, y + 6, 12, timeCol);
+    UiFont::draw(timeStr, x + w - tw - 8, y + 6, 12, timeCol);
 
-    DrawText(eventFallbackObjective(current.type), x + 8, y + 23, 10, ColorAlpha(WHITE, 0.80f));
+    UiFont::draw(eventFallbackObjective(current.type), x + 8, y + 23, 10, ColorAlpha(WHITE, 0.80f));
 
     // Progress / timer bar
     int barX = x + 8;
@@ -319,7 +320,7 @@ void WorldEventManager::renderHUD(int screenW, int screenH) const {
 
     if (current.type == WorldEventType::HackTerminal) {
         const char* pctStr = TextFormat("%d%%", (int)std::round(frac * 100.0f));
-        int pw = MeasureText(pctStr, 9);
-        DrawText(pctStr, barX + barW / 2 - pw / 2, barY + 1, 9, Color{6, 10, 20, 255});
+        int pw = UiFont::measure(pctStr, 9);
+        UiFont::draw(pctStr, barX + barW / 2 - pw / 2, barY + 1, 9, Color{6, 10, 20, 255});
     }
 }

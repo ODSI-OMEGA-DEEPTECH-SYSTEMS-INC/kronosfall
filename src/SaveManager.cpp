@@ -1,7 +1,11 @@
 #include "SaveManager.h"
+#include "UiFont.h"
 #include "CraftingSystem.h"
+#include "UiFont.h"
 #include "SkillTree.h"
+#include "UiFont.h"
 #include "../integration/steam/SteamIntegration.h"
+#include "UiFont.h"
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -868,8 +872,8 @@ void SaveManager::renderSaveSlots(int screenW, int screenH, int highlightSlot) {
     DrawRectangle(panX,panY,panW,2,ColorAlpha(neon,0.6f+0.4f*std::sin((float)GetTime()*1.7f)));
 
     const char* t = "SELECIONAR SAVE";
-    int tFont=20, tw=MeasureText(t,tFont);
-    DrawText(t, panX+(panW-tw)/2, panY+12, tFont, ColorAlpha(neon,0.95f));
+    int tFont=20, tw=UiFont::measure(t,tFont);
+    UiFont::draw(t, panX+(panW-tw)/2, panY+12, tFont, ColorAlpha(neon,0.95f));
     DrawLine(panX+14,panY+40,panX+panW-14,panY+40,ColorAlpha(neon,0.35f));
     DrawRectangle(panX+panW/2-3,panY+37,6,6,ColorAlpha(amber,0.9f));
 
@@ -897,23 +901,23 @@ void SaveManager::renderSaveSlots(int screenW, int screenH, int highlightSlot) {
             DrawLine(panX+panW-12-c2,sy+66, panX+panW-12,sy+66, ColorAlpha(neon,p));
         }
 
-        DrawText(TextFormat("SLOT %d", s+1), panX+24, sy+7, 15,
+        UiFont::draw(TextFormat("SLOT %d", s+1), panX+24, sy+7, 15,
                  sel ? Color{235,245,255,255} : ColorAlpha({170,190,215,255},0.85f));
 
         if (info.exists) {
-            DrawText(TextFormat("Level %d  |  %d kills  |  %.0f min",
+            UiFont::draw(TextFormat("Level %d  |  %d kills  |  %.0f min",
                      info.playerLevel, info.totalKills, info.playMinutes),
                      panX+24, sy+28, 12, ColorAlpha(neon,0.92f));
-            DrawText(info.saveDate.c_str(), panX+24, sy+48, 11, ColorAlpha({140,165,195,255},0.6f));
+            UiFont::draw(info.saveDate.c_str(), panX+24, sy+48, 11, ColorAlpha({140,165,195,255},0.6f));
         } else {
-            DrawText("--- vazio ---", panX+24, sy+30, 13, ColorAlpha({150,170,195,255},0.4f));
+            UiFont::draw("--- vazio ---", panX+24, sy+30, 13, ColorAlpha({150,170,195,255},0.4f));
         }
 
         if (info.exists && sel)
-            DrawText("[DEL] apagar", panX+panW-140, sy+48, 11, ColorAlpha({255,90,90,255},0.85f));
+            UiFont::draw("[DEL] apagar", panX+panW-140, sy+48, 11, ColorAlpha({255,90,90,255},0.85f));
     }
 
-    DrawText("[1/2/3] escolher   [ENTER] carregar   [ESC] voltar",
+    UiFont::draw("[1/2/3] escolher   [ENTER] carregar   [ESC] voltar",
              panX+12, panY+panH-24, 12, ColorAlpha({170,190,215,255},0.55f));
 }
 

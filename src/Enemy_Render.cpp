@@ -1,8 +1,11 @@
 // Enemy_Render.cpp â€” desenho dos inimigos (extraido de Enemy.cpp).
 // Somente metodos const/void Enemy::render* + helper local DrawRotatedRectangle.
 #include "Enemy.h"
+#include "UiFont.h"
 #include "Effects.h"
+#include "UiFont.h"
 #include "SpriteGen.h"
+#include "UiFont.h"
 #include <raylib.h>
 #include <raymath.h>
 #include <cmath>
@@ -153,7 +156,7 @@ static void drawEliteAffix(const Enemy& e) {
             }
             break;
     }
-    DrawText(tag, cx - MeasureText(tag, 10) / 2, cy - (int)e.radius - 32, 10, ColorAlpha(col, 0.9f));
+    UiFont::draw(tag, cx - UiFont::measure(tag, 10) / 2, cy - (int)e.radius - 32, 10, ColorAlpha(col, 0.9f));
 }
 
 void Enemy::render() const {
@@ -231,8 +234,8 @@ void Enemy::render() const {
                 const char* tierLabel = evolTier == 1 ? "[VET]" : evolTier == 2 ? "[ELT]" : "[LND]";
                 Color tierCol = evolTier == 1 ? Color{0,220,100,255} :
                                 evolTier == 2 ? Color{100,180,255,255} : Color{255,160,0,255};
-                int tw = MeasureText(tierLabel, 9);
-                DrawText(tierLabel, (int)(position.x - tw/2), (int)(position.y - radius - 27), 9, tierCol);
+                int tw = UiFont::measure(tierLabel, 9);
+                UiFont::draw(tierLabel, (int)(position.x - tw/2), (int)(position.y - radius - 27), 9, tierCol);
             }
         }
         return;
@@ -320,8 +323,8 @@ void Enemy::render() const {
             }
             // Phase 2+ label
             const char* p2tag = (bossPhase >= 3) ? "!FASE 3!" : "!FASE 2!";
-            int p2w = MeasureText(p2tag, 11);
-            DrawText(p2tag, (int)(px - p2w/2), (int)(py - radius - 50), 11,
+            int p2w = UiFont::measure(p2tag, 11);
+            UiFont::draw(p2tag, (int)(px - p2w/2), (int)(py - radius - 50), 11,
                      ColorAlpha({255,100,0,255}, 0.7f + rage * 0.3f));
         }
         // Heat aura
@@ -621,8 +624,8 @@ void Enemy::render() const {
         const char* tierLabel = evolTier == 1 ? "[VET]" : evolTier == 2 ? "[ELT]" : "[LND]";
         Color tierCol = evolTier == 1 ? Color{0,220,100,255} :
                         evolTier == 2 ? Color{100,180,255,255} : Color{255,160,0,255};
-        int tw = MeasureText(tierLabel, 9);
-        DrawText(tierLabel, (int)(position.x - tw/2), (int)(position.y - radius - 27), 9, tierCol);
+        int tw = UiFont::measure(tierLabel, 9);
+        UiFont::draw(tierLabel, (int)(position.x - tw/2), (int)(position.y - radius - 27), 9, tierCol);
     }
 }
 
@@ -988,7 +991,7 @@ void Enemy::renderBroodmother() const {
     DrawRectangleRec({px-barW/2, py-radius-16, barW, 5}, BLACK);
     DrawRectangleRec({px-barW/2, py-radius-16, barW*hpPct, 5},
                      hpPct > 0.5f ? acidGreen : Color{255,180,0,255});
-    DrawText("BROODMOTHER", (int)(px-38),(int)(py-radius-28), 9, ColorAlpha(acidGreen,0.8f));
+    UiFont::draw("BROODMOTHER", (int)(px-38),(int)(py-radius-28), 9, ColorAlpha(acidGreen,0.8f));
 
     if (hitFlashTimer > 0.0f)
         DrawCircleV(position, radius+6, ColorAlpha({150,255,50,255},0.55f));
@@ -1025,8 +1028,8 @@ void Enemy::renderOmegaBoss() const {
             DrawCircleLines((int)px,(int)py,rr, ColorAlpha(omegaRed,0.25f+r*0.05f));
         }
         const char* p2 = (bossPhase >= 3) ? "!! OMEGA FASE 3 !!" : "!! OMEGA FASE 2 !!";
-        int p2w = MeasureText(p2, 12);
-        DrawText(p2,(int)(px-p2w/2),(int)(py-radius-70),12,ColorAlpha(omegaRed,0.8f+std::fabs(pulse2)*0.2f));
+        int p2w = UiFont::measure(p2, 12);
+        UiFont::draw(p2,(int)(px-p2w/2),(int)(py-radius-70),12,ColorAlpha(omegaRed,0.8f+std::fabs(pulse2)*0.2f));
     }
 
     // Body — massive hybrid mech+alien torso
@@ -1112,8 +1115,8 @@ void Enemy::renderOmegaBoss() const {
     DrawRectangleRec({px-barW/2, py-radius-22, barW*hpPct, 8}, hpCol);
     DrawRectangleLinesEx({px-barW/2, py-radius-22, barW, 8}, 1.5f, ColorAlpha(WHITE,0.3f));
     const char* tag = "OMEGA BOSS";
-    int tw = MeasureText(tag,12);
-    DrawText(tag,(int)(px-tw/2),(int)(py-radius-38),12,ColorAlpha(omegaGold,0.95f));
+    int tw = UiFont::measure(tag,12);
+    UiFont::draw(tag,(int)(px-tw/2),(int)(py-radius-38),12,ColorAlpha(omegaGold,0.95f));
 
     if (hitFlashTimer > 0.0f)
         DrawCircleV(position, radius+10, ColorAlpha(WHITE, 0.55f));
@@ -1632,8 +1635,8 @@ void Enemy::renderZombieLord() const {
     // Phase label
     if (bossPhase >= 2) {
         const char* lbl = bossPhase == 3 ? "FASE 3" : "FASE 2";
-        int lw = MeasureText(lbl, 10);
-        DrawText(lbl, (int)(px - lw/2), (int)(py - radius - 50), 10,
+        int lw = UiFont::measure(lbl, 10);
+        UiFont::draw(lbl, (int)(px - lw/2), (int)(py - radius - 50), 10,
                  ColorAlpha(eyeCol, 0.8f + pulse*0.2f));
     }
 
@@ -1644,7 +1647,7 @@ void Enemy::renderZombieLord() const {
     Color c1 = {0, 200, 50, 255}, c2 = {200, 0, 50, 255};
     Color hpc = hpPct > 0.5f ? c1 : hpPct > 0.25f ? YELLOW : c2;
     DrawHealthBar({px, py - radius - 18}, hpPct, barW, 7, hpc);
-    DrawText("ZOMBIE LORD", (int)(px - 38), (int)(py - radius - 30), 10, ColorAlpha(eyeCol, 0.9f));
+    UiFont::draw("ZOMBIE LORD", (int)(px - 38), (int)(py - radius - 30), 10, ColorAlpha(eyeCol, 0.9f));
 }
 
 void Enemy::renderPoltergeistBoss() const {
@@ -1695,7 +1698,7 @@ void Enemy::renderPoltergeistBoss() const {
     float barW = 70.0f, hpPct = health / maxHealth;
     Color hpc = hpPct > 0.5f ? Color{100,150,255,255} : hpPct > 0.25f ? YELLOW : RED;
     DrawHealthBar({px, py - radius - 20}, hpPct, barW, 6, hpc);
-    DrawText("POLTERGEIST", (int)(px - 36), (int)(py - radius - 32), 10,
+    UiFont::draw("POLTERGEIST", (int)(px - 36), (int)(py - radius - 32), 10,
              ColorAlpha(coreW, 0.9f));
 }
 

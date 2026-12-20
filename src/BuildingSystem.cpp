@@ -1,6 +1,9 @@
 #include "BuildingSystem.h"
+#include "UiFont.h"
 #include "Enemy.h"
+#include "UiFont.h"
 #include "EnemyProjectile.h"
+#include "UiFont.h"
 #include <raymath.h>
 #include <cmath>
 #include <algorithm>
@@ -432,7 +435,7 @@ void BuildingSystem::renderBuildingInfo(Vector2 playerPos) const {
         const char* name = COSTS[(int)b.type].name;
         // Badge de nivel sempre visivel
         const char* lvTxt = TextFormat("Lv%d", b.level);
-        DrawText(lvTxt, (int)(b.position.x + 16), (int)(b.position.y - 38), 11,
+        UiFont::draw(lvTxt, (int)(b.position.x + 16), (int)(b.position.y - 38), 11,
                  b.level >= Building::MAX_LEVEL ? Color{255,215,0,255} : Color{120,220,255,255});
 
         // Painel completo quando o jogador esta perto
@@ -443,15 +446,15 @@ void BuildingSystem::renderBuildingInfo(Vector2 playerPos) const {
         DrawRectangle(px - pw/2, py, pw, ph, ColorAlpha(BLACK, 0.8f));
         DrawRectangleLinesEx({(float)(px-pw/2),(float)py,(float)pw,(float)ph}, 1.0f,
                              ColorAlpha(Color{0,200,255,255}, 0.7f));
-        DrawText(TextFormat("%s  [Lv %d/%d]", name, b.level, Building::MAX_LEVEL),
+        UiFont::draw(TextFormat("%s  [Lv %d/%d]", name, b.level, Building::MAX_LEVEL),
                  px - pw/2 + 6, py + 4, 12, Color{0,220,255,255});
-        DrawText(COSTS[(int)b.type].desc, px - pw/2 + 6, py + 20, 9, Color{200,200,210,255});
+        UiFont::draw(COSTS[(int)b.type].desc, px - pw/2 + 6, py + 20, 9, Color{200,200,210,255});
         if (b.level < Building::MAX_LEVEL) {
-            DrawText(TextFormat("[U] Evoluir Lv%d->Lv%d  ($%d)",
+            UiFont::draw(TextFormat("[U] Evoluir Lv%d->Lv%d  ($%d)",
                      b.level, b.level+1, upgradeCostFor(b)),
                      px - pw/2 + 6, py + 44, 11, Color{255,215,0,255});
         } else {
-            DrawText("NIVEL MAXIMO", px - pw/2 + 6, py + 44, 11, Color{255,215,0,255});
+            UiFont::draw("NIVEL MAXIMO", px - pw/2 + 6, py + 44, 11, Color{255,215,0,255});
         }
     }
 }
@@ -530,11 +533,11 @@ void BuildingSystem::renderUnitPrompts() const {
         float bx = b.position.x, by = b.position.y - 56.0f;
         // Fundo
         const char* lbl = TextFormat("[CLIQUE] %s  $%d   %d/%d", unit, cost, n + b.spawnQueue, cap);
-        int tw = MeasureText(lbl, 11);
+        int tw = UiFont::measure(lbl, 11);
         DrawRectangle((int)(bx - tw/2 - 4), (int)(by - 2), tw + 8, 16, ColorAlpha(BLACK, 0.7f));
         DrawRectangleLines((int)(bx - tw/2 - 4), (int)(by - 2), tw + 8, 16,
                            ColorAlpha(Color{120,200,255,255}, 0.7f));
-        DrawText(lbl, (int)(bx - tw/2), (int)by, 11, Color{180,220,255,255});
+        UiFont::draw(lbl, (int)(bx - tw/2), (int)by, 11, Color{180,220,255,255});
 
         // Barra de producao: unidade em construcao (cyan) ou ciclo automatico (amarelo)
         if (b.spawnQueue > 0) {
@@ -543,7 +546,7 @@ void BuildingSystem::renderUnitPrompts() const {
             float pct = fminf(1.0f, (float)b.spawnTimer / effTime);
             DrawRectangle((int)(bx - 26), (int)(by + 16), 52, 4, ColorAlpha(BLACK, 0.6f));
             DrawRectangle((int)(bx - 26), (int)(by + 16), (int)(52 * pct), 4, Color{80,220,255,255});
-            DrawText(TextFormat("Construindo... %d na fila", b.spawnQueue),
+            UiFont::draw(TextFormat("Construindo... %d na fila", b.spawnQueue),
                      (int)(bx - 34), (int)(by + 22), 9, Color{140,220,255,255});
         } else {
             float effRate = b.productionRate > 0.001f ? b.productionRate : 1.0f;
@@ -748,7 +751,7 @@ void BuildingSystem::render(Vector2 playerPos, Vector2 mouseWorldPos) const {
         DrawRectangle((int)(mouseWorldPos.x - 32), (int)(mouseWorldPos.y - 32), 64, 64, previewCol);
         DrawRectangleLinesEx({mouseWorldPos.x - 32, mouseWorldPos.y - 32, 64, 64},
                              2.f, canPlace ? Color{0, 255, 100, 200} : Color{255, 50, 50, 200});
-        DrawText(COSTS[selectedType].name, (int)(mouseWorldPos.x - 28), (int)(mouseWorldPos.y - 12),
+        UiFont::draw(COSTS[selectedType].name, (int)(mouseWorldPos.x - 28), (int)(mouseWorldPos.y - 12),
                  14, WHITE);
     }
 }
@@ -786,7 +789,7 @@ void BuildingSystem::renderArkBuilding(const Building& b) const {
         float prog = b.buildTimer * 72.f;   // era (int) num float: truncava e gerava C4244
         DrawRectangle((int)(b.position.x - 36), (int)(b.position.y + 28), (int)prog, 8,
                       Color{0, 255, 220, 255});
-        DrawText("MONTANDO...", (int)(b.position.x - 36), (int)(b.position.y - 50), 12,
+        UiFont::draw("MONTANDO...", (int)(b.position.x - 36), (int)(b.position.y - 50), 12,
                  Color{0, 220, 255, 255});
         return;
     }
@@ -813,7 +816,7 @@ void BuildingSystem::renderArkBuilding(const Building& b) const {
     DrawCircle((int)b.position.x, (int)(b.position.y - 54), 4.f,
                ColorAlpha({0, 255, 200, 255}, 0.4f + pulse * 0.6f));
 
-    DrawText("ARCA", (int)(b.position.x - 16), (int)(b.position.y + 28), 12, {0, 255, 200, 255});
+    UiFont::draw("ARCA", (int)(b.position.x - 16), (int)(b.position.y + 28), 12, {0, 255, 200, 255});
 }
 
 void BuildingSystem::renderHouseBuilding(const Building& b) const {
@@ -825,7 +828,7 @@ void BuildingSystem::renderHouseBuilding(const Building& b) const {
                              ColorAlpha({0, 220, 255, 255}, 0.4f + pulse * 0.4f));
         DrawRectangle((int)(b.position.x - 24), (int)(b.position.y + 18), (int)(b.buildTimer * 48), 6,
                       Color{0, 255, 220, 255});
-        DrawText("MONTANDO...", (int)(b.position.x - 30), (int)(b.position.y - 44), 10,
+        UiFont::draw("MONTANDO...", (int)(b.position.x - 30), (int)(b.position.y - 44), 10,
                  Color{0, 220, 255, 255});
         return;
     }
@@ -859,7 +862,7 @@ void BuildingSystem::renderHouseBuilding(const Building& b) const {
     DrawRectangle((int)(b.position.x - 20), (int)(b.position.y + 22), (int)(40 * genPct), 4,
                   {0, 220, 255, 200});
     DrawRectangleLinesEx({b.position.x - 20, b.position.y + 22, 40, 4}, 1.f, {0, 170, 220, 255});
-    DrawText("PWR", (int)(b.position.x - 12), (int)(b.position.y + 28), 10, {0, 220, 255, 255});
+    UiFont::draw("PWR", (int)(b.position.x - 12), (int)(b.position.y + 28), 10, {0, 220, 255, 255});
 }
 
 void BuildingSystem::renderBarracks(const Building& b) const {
@@ -870,7 +873,7 @@ void BuildingSystem::renderBarracks(const Building& b) const {
                              ColorAlpha({0, 220, 255, 255}, 0.4f + pulse * 0.4f));
         DrawRectangle((int)(b.position.x - 32), (int)(b.position.y + 16), (int)(b.buildTimer * 64), 6,
                       Color{0, 255, 220, 255});
-        DrawText("MONTANDO...", (int)(b.position.x - 34), (int)(b.position.y - 40), 10,
+        UiFont::draw("MONTANDO...", (int)(b.position.x - 34), (int)(b.position.y - 40), 10,
                  Color{0, 220, 255, 255});
         return;
     }
@@ -897,7 +900,7 @@ void BuildingSystem::renderBarracks(const Building& b) const {
     DrawCircle((int)b.position.x, (int)(b.position.y - 32), 2.f,
                ColorAlpha({0, 255, 220, 255}, 0.4f + pulse * 0.6f));
 
-    DrawText("QUARTEL", (int)(b.position.x - 26), (int)(b.position.y + 24), 10, {80, 220, 255, 255});
+    UiFont::draw("QUARTEL", (int)(b.position.x - 26), (int)(b.position.y + 24), 10, {80, 220, 255, 255});
 }
 
 void BuildingSystem::renderTankFactory(const Building& b) const {
@@ -908,7 +911,7 @@ void BuildingSystem::renderTankFactory(const Building& b) const {
                              ColorAlpha({255, 150, 30, 255}, 0.4f + pulse * 0.4f));
         DrawRectangle((int)(b.position.x - 40), (int)(b.position.y + 24), (int)(b.buildTimer * 80), 6,
                       Color{255, 180, 60, 255});
-        DrawText("MONTANDO...", (int)(b.position.x - 34), (int)(b.position.y - 48), 10,
+        UiFont::draw("MONTANDO...", (int)(b.position.x - 34), (int)(b.position.y - 48), 10,
                  Color{255, 150, 30, 255});
         return;
     }
@@ -945,7 +948,7 @@ void BuildingSystem::renderTankFactory(const Building& b) const {
     DrawRectangle((int)(b.position.x - 36), (int)(b.position.y + 32), (int)(72 * prodPct), 5,
                   {255, 160, 50, 200});
     DrawRectangleLinesEx({b.position.x - 36, b.position.y + 32, 72, 5}, 1.f, {220, 120, 30, 255});
-    DrawText("FABRICA", (int)(b.position.x - 26), (int)(b.position.y + 40), 10, {255, 160, 50, 255});
+    UiFont::draw("FABRICA", (int)(b.position.x - 26), (int)(b.position.y + 40), 10, {255, 160, 50, 255});
 }
 
 void BuildingSystem::renderTurret(const Building& b) const {
@@ -1057,7 +1060,7 @@ void BuildingSystem::renderMedBay(const Building& b) const {
                              ColorAlpha({80, 255, 140, 255}, 0.4f + pulse * 0.4f));
         DrawRectangle((int)(b.position.x - 26), (int)(b.position.y + 22), (int)(b.buildTimer * 52), 5,
                       Color{80, 255, 140, 255});
-        DrawText("MONTANDO...", (int)(b.position.x - 30), (int)(b.position.y - 46), 10,
+        UiFont::draw("MONTANDO...", (int)(b.position.x - 30), (int)(b.position.y - 46), 10,
                  Color{80, 255, 140, 255});
         return;
     }
@@ -1081,7 +1084,7 @@ void BuildingSystem::renderMedBay(const Building& b) const {
     DrawCircleLines((int)b.position.x, (int)b.position.y, b.healRadius,
                     ColorAlpha({80, 255, 140, 255}, 0.08f + pulse * 0.12f));
 
-    DrawText("MED", (int)(b.position.x - 12), (int)(b.position.y + 24), 12, {80, 255, 140, 255});
+    UiFont::draw("MED", (int)(b.position.x - 12), (int)(b.position.y + 24), 12, {80, 255, 140, 255});
 }
 
 // ─── Build Menu (screen space) ────────────────────────────────────────────────
@@ -1120,7 +1123,7 @@ void BuildingSystem::renderBuildMenu(int screenW, int screenH) const {
     DrawRectangleLinesEx({(float)mx, (float)my, (float)menuW, (float)menuH}, 2.f,
                          {0, 200, 255, 200});
 
-    DrawText("[ B ] CONSTRUCOES  - Clique para selecionar / Clique no mapa para colocar",
+    UiFont::draw("[ B ] CONSTRUCOES  - Clique para selecionar / Clique no mapa para colocar",
              mx + 8, my + 6, 10, {0, 200, 255, 200});
 
     // Grid 4 columns x 2 rows
@@ -1141,7 +1144,7 @@ void BuildingSystem::renderBuildMenu(int screenW, int screenH) const {
                               (float)(cellW - 4), (float)(cellH - 4)}, 1.5f,
                              selected ? Color{0, 200, 255, 255} : Color{80, 80, 100, 200});
 
-        DrawText(COSTS[i].name, cx + 6, cy + 6, 11, WHITE);
+        UiFont::draw(COSTS[i].name, cx + 6, cy + 6, 11, WHITE);
 
         // Cost line
         char costBuf[64];
@@ -1151,10 +1154,10 @@ void BuildingSystem::renderBuildMenu(int screenW, int screenH) const {
         } else {
             snprintf(costBuf, sizeof(costBuf), "$%d", COSTS[i].credits);
         }
-        DrawText(costBuf, cx + 6, cy + 22, 9, {180, 220, 255, 255});
+        UiFont::draw(costBuf, cx + 6, cy + 22, 9, {180, 220, 255, 255});
 
         // Short desc
-        DrawText(COSTS[i].desc, cx + 6, cy + 36, 8, {140, 140, 160, 255});
+        UiFont::draw(COSTS[i].desc, cx + 6, cy + 36, 8, {140, 140, 160, 255});
     }
 }
 

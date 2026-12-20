@@ -1,4 +1,5 @@
 #include "CraftingSystem.h"
+#include "UiFont.h"
 #include <raylib.h>
 #include <raymath.h>
 #include <cmath>
@@ -410,8 +411,8 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
 
     // Title
     const char* title = "[ WORKBENCH - FABRICACAO ]";
-    int tw = MeasureText(title, 22);
-    DrawText(title, screenW/2 - tw/2, panY + 10, 22, borderCol);
+    int tw = UiFont::measure(title, 22);
+    UiFont::draw(title, screenW/2 - tw/2, panY + 10, 22, borderCol);
 
     // ── Category tabs ─────────────────────────────────────────────────────────
     int tabY = panY + 38;
@@ -423,10 +424,10 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
         Color col = isCur ? borderCol : ColorAlpha(WHITE, 0.5f);
         DrawRectangle(tabX + c*tabW, tabY, tabW-4, tabH, bg);
         if (isCur) DrawRectangleLinesEx({(float)(tabX+c*tabW),(float)tabY,(float)(tabW-4),(float)tabH},1.f,borderCol);
-        int nw = MeasureText(categoryName((CraftCategory)c), 11);
-        DrawText(categoryName((CraftCategory)c), tabX+c*tabW+(tabW-4)/2-nw/2, tabY+5, 11, col);
+        int nw = UiFont::measure(categoryName((CraftCategory)c), 11);
+        UiFont::draw(categoryName((CraftCategory)c), tabX+c*tabW+(tabW-4)/2-nw/2, tabY+5, 11, col);
     }
-    DrawText("[Q/E] mudar categoria", panX+panW-230, tabY+4, 10, ColorAlpha(WHITE,0.4f));
+    UiFont::draw("[Q/E] mudar categoria", panX+panW-230, tabY+4, 10, ColorAlpha(WHITE,0.4f));
 
     DrawLine(panX+10, tabY+tabH+2, panX+panW-10, tabY+tabH+2, ColorAlpha(borderCol,0.3f));
 
@@ -437,7 +438,7 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
     int leftW   = 450;
     int listY   = panY + 68;
 
-    DrawText("RECEITAS", leftX, listY, 13, ColorAlpha(borderCol, 0.7f));
+    UiFont::draw("RECEITAS", leftX, listY, 13, ColorAlpha(borderCol, 0.7f));
     listY += 18;
 
     for (int vi = 0; vi < visMax; ++vi) {
@@ -465,23 +466,23 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
         Color nameCol = r.isLegendary ? ColorAlpha(Color{255,240,100,255}, 0.6f+0.4f*sinf(t*4.f))
                       : avail         ? WHITE
                                       : Color{140,140,140,255};
-        DrawText(r.name.c_str(), leftX+8, rowY+5, 13, nameCol);
-        DrawText(r.description.c_str(), leftX+8, rowY+22, 10, ColorAlpha(WHITE,avail?0.7f:0.4f));
+        UiFont::draw(r.name.c_str(), leftX+8, rowY+5, 13, nameCol);
+        UiFont::draw(r.description.c_str(), leftX+8, rowY+22, 10, ColorAlpha(WHITE,avail?0.7f:0.4f));
 
         // Status badge
         if (avail) {
             DrawRectangle(leftX+leftW-72, rowY+5, 64, 16, ColorAlpha(Color{0,180,60,255},0.25f));
-            DrawText("POSSIVEL", leftX+leftW-70, rowY+8, 10, Color{0,220,80,255});
+            UiFont::draw("POSSIVEL", leftX+leftW-70, rowY+8, 10, Color{0,220,80,255});
         } else {
             DrawRectangle(leftX+leftW-60, rowY+5, 52, 16, ColorAlpha(Color{180,30,30,255},0.25f));
-            DrawText("FALTA", leftX+leftW-58, rowY+8, 10, Color{200,60,60,255});
+            UiFont::draw("FALTA", leftX+leftW-58, rowY+8, 10, Color{200,60,60,255});
         }
     }
 
     // Scrollbar hint
     if ((int)filtered.size() > visMax) {
         int total = (int)filtered.size();
-        DrawText(TextFormat("%d/%d", (int)filtered.size(), (int)recipes.size()),
+        UiFont::draw(TextFormat("%d/%d", (int)filtered.size(), (int)recipes.size()),
                  leftX, listY + visMax*48 + 4, 10, ColorAlpha(WHITE,0.4f));
     }
 
@@ -491,7 +492,7 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
     int rightW = panW - leftW - 44;
 
     DrawLine(rightX-10, panY+62, rightX-10, panY+panH-54, ColorAlpha(borderCol,0.25f));
-    DrawText("MATERIAIS", rightX, rightY, 13, ColorAlpha(borderCol,0.7f));
+    UiFont::draw("MATERIAIS", rightX, rightY, 13, ColorAlpha(borderCol,0.7f));
     rightY += 18;
 
     static const ItemType matTypes[] = {
@@ -507,9 +508,9 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
         DrawRectangle(rightX, my, mw, mh, ColorAlpha(Color{10,16,30,255},0.7f));
         DrawRectangleLinesEx({(float)rightX,(float)my,(float)mw,(float)mh},1.f,ColorAlpha(mc,0.35f));
         DrawCircleV({(float)(rightX+16),(float)(my+mh/2)}, 8.f, ColorAlpha(mc,0.9f));
-        DrawText(materialName(mt), rightX+32, my+5, 12, ColorAlpha(mc,0.95f));
+        UiFont::draw(materialName(mt), rightX+32, my+5, 12, ColorAlpha(mc,0.95f));
         Color cntCol = cnt > 0 ? WHITE : Color{100,100,100,255};
-        DrawText(TextFormat("x%d", cnt), rightX+32, my+22, 13, cntCol);
+        UiFont::draw(TextFormat("x%d", cnt), rightX+32, my+22, 13, cntCol);
     }
 
     // Selected recipe detail
@@ -521,19 +522,19 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
         if (selected >= 0 && selected < (int)visFiltered.size()) {
             int recIdx = visFiltered[selected];
             const auto& r = recipes[recIdx];
-            DrawText("SELECIONADO:", rightX, detY, 11, ColorAlpha(borderCol,0.65f));
+            UiFont::draw("SELECIONADO:", rightX, detY, 11, ColorAlpha(borderCol,0.65f));
             Color nameC = r.isLegendary ? Color{255,215,0,255} : WHITE;
-            DrawText(r.name.c_str(), rightX, detY+14, 13, nameC);
+            UiFont::draw(r.name.c_str(), rightX, detY+14, 13, nameC);
             for (int j = 0; j < (int)r.ingredients.size(); ++j) {
                 auto [itype,icount] = r.ingredients[j];
                 int have = countMaterial(bag, itype);
                 bool ok  = (have >= icount);
-                DrawText(TextFormat("%s: %d/%d", materialName(itype), have, icount),
+                UiFont::draw(TextFormat("%s: %d/%d", materialName(itype), have, icount),
                          rightX, detY+32+j*14, 11, ok?Color{0,210,80,255}:Color{210,60,60,255});
             }
             // Result preview
             if (r.makesEquipment) {
-                DrawText(TextFormat("Resultado: %s", r.resultEquip.name.c_str()),
+                UiFont::draw(TextFormat("Resultado: %s", r.resultEquip.name.c_str()),
                          rightX, detY+90, 11, ColorAlpha(Color{0,200,255,255},0.8f));
             }
         }
@@ -541,7 +542,7 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
         DrawRectangle(rightX, detY + 120, rightW - 8, 22, ColorAlpha(Color{30, 26, 10, 255}, 0.72f));
         DrawRectangleLinesEx({(float)rightX, (float)(detY + 120), (float)(rightW - 8), 22.0f},
                              1.0f, ColorAlpha(Color{255, 200, 70, 255}, 0.55f));
-        DrawText("[F] Re-roll Afixos", rightX + 8, detY + 125, 11, Color{255, 215, 100, 255});
+        UiFont::draw("[F] Re-roll Afixos", rightX + 8, detY + 125, 11, Color{255, 215, 100, 255});
     }
 
     // ── Bottom bar ────────────────────────────────────────────────────────────
@@ -551,15 +552,15 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
     if (crafting) {
         float pct   = 1.f - (craftTimer / 1.5f);
         float pulse = 0.5f + 0.5f*sinf(t*10.f);
-        DrawText("  FABRICADO!", panX+12, botY+10, 18, ColorAlpha(Color{255,220,0,255},pulse));
+        UiFont::draw("  FABRICADO!", panX+12, botY+10, 18, ColorAlpha(Color{255,220,0,255},pulse));
         int barW = panW - 24;
         DrawRectangle(panX+12, botY+30, barW, 8, ColorAlpha(Color{30,30,60,255},0.8f));
         DrawRectangle(panX+12, botY+30, (int)(barW*pct), 8, ColorAlpha(Color{0,200,255,255},0.9f));
     } else {
-        DrawText("Mouse: clique nas abas e receitas  -  duplo-clique fabrica",
+        UiFont::draw("Mouse: clique nas abas e receitas  -  duplo-clique fabrica",
                  panX+12, botY+10, 12, ColorAlpha(WHITE,0.5f));
         if (msgTimer > 0.f)
-            DrawText(lastMsg.c_str(), panX+12, botY+28, 13,
+            UiFont::draw(lastMsg.c_str(), panX+12, botY+28, 13,
                      ColorAlpha(Color{0,220,100,255}, std::min(msgTimer,1.f)));
 
         // Botoes clicaveis CRAFTAR / FECHAR
@@ -572,10 +573,10 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
         Color cCol = canC ? (ch?Color{0,255,150,255}:Color{0,210,120,255}) : Color{90,90,90,255};
         DrawRectangleRec(craftBtn, ColorAlpha(cCol, ch?0.35f:0.20f));
         DrawRectangleLinesEx(craftBtn, ch?2.5f:1.5f, cCol);
-        DrawText("CRAFTAR", (int)craftBtn.x+34, (int)craftBtn.y+7, 17, cCol);
+        UiFont::draw("CRAFTAR", (int)craftBtn.x+34, (int)craftBtn.y+7, 17, cCol);
         DrawRectangleRec(closeBtn, ColorAlpha(xh?Color{255,120,120,255}:Color{200,80,80,255}, xh?0.3f:0.18f));
         DrawRectangleLinesEx(closeBtn, xh?2.5f:1.5f, Color{255,120,120,255});
-        DrawText("FECHAR", (int)closeBtn.x+40, (int)closeBtn.y+7, 17, Color{255,160,160,255});
+        UiFont::draw("FECHAR", (int)closeBtn.x+40, (int)closeBtn.y+7, 17, Color{255,160,160,255});
     }
 }
 

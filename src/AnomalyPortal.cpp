@@ -1,5 +1,7 @@
 #include "AnomalyPortal.h"
+#include "UiFont.h"
 #include "Enemy.h"
+#include "UiFont.h"
 #include <raylib.h>
 #include <raymath.h>
 #include <cmath>
@@ -176,14 +178,14 @@ void AnomalyPortal::renderActivePortal() const {
         DrawRectangle(bx, by, (int)(bw * hpPct), 8, portalColor);
         DrawRectangleLinesEx({(float)bx, (float)by, (float)bw, 8.0f}, 1.0f, {200, 200, 200, 140});
         const char* lbl = "ANOMALIA";
-        DrawText(lbl, bx + bw / 2 - MeasureText(lbl, 10) / 2, by - 14, 10,
+        UiFont::draw(lbl, bx + bw / 2 - UiFont::measure(lbl, 10) / 2, by - 14, 10,
                  ColorAlpha(portalColor, 0.9f));
     }
 
     // 7. Warning pulse before spawn
     if (spawnTimer > spawnRate * 0.75f) {
         float wAlpha = sinf(pulseTimer * 8.0f) * 0.5f + 0.5f;
-        DrawText("!", (int)px - 4, (int)py - 10, 22, ColorAlpha({255, 50, 50, 255}, wAlpha));
+        UiFont::draw("!", (int)px - 4, (int)py - 10, 22, ColorAlpha({255, 50, 50, 255}, wAlpha));
     }
 }
 
@@ -484,10 +486,10 @@ void AnomalySystem::renderStorm(int screenW, int screenH) const {
 void AnomalySystem::renderHUD(int screenW, int screenH) const {
     if (waveCompleteBannerTimer > 0.0f) {
         const char* msg = "ALL ANOMALIES CLOSED! +2500 XP";
-        int mw = MeasureText(msg, 15);
+        int mw = UiFont::measure(msg, 15);
         DrawRectangle(screenW / 2 - mw / 2 - 12, screenH / 2 - 28, mw + 24, 32,
                       ColorAlpha(BLACK, 0.85f));
-        DrawText(msg, screenW / 2 - mw / 2, screenH / 2 - 22, 15, {0, 255, 100, 255});
+        UiFont::draw(msg, screenW / 2 - mw / 2, screenH / 2 - 22, 15, {0, 255, 100, 255});
     }
     if (!waveActive) return;
     int open = countOpen();
@@ -503,9 +505,9 @@ void AnomalySystem::renderHUD(int screenW, int screenH) const {
 
     // Title
     const char* title = TextFormat("ANOMALIAS: %d / %d ABERTAS", open, total);
-    int tw = MeasureText(title, 13);
+    int tw = UiFont::measure(title, 13);
     Color titleCol = (open > 0) ? Color{255, 60, 60, 255} : Color{0, 220, 80, 255};
-    DrawText(title, panelX + panelW / 2 - tw / 2, panelY + 5, 13, titleCol);
+    UiFont::draw(title, panelX + panelW / 2 - tw / 2, panelY + 5, 13, titleCol);
 
     // Portal status icons
     int iconSpacing = panelW / (total + 1);

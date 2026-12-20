@@ -59,7 +59,7 @@ void Game::drawHudAndOverlays() {
                      Color{255, 90, 90, 255});
         if (activeMutator != WorldMutator::None) {
             float pulse = 0.6f + 0.4f * std::sin((float)GetTime() * 3.0f);
-            DrawText(TextFormat("%s", mutatorName(activeMutator)), hx + 12, hy + 22, 12,
+            UiFont::draw(TextFormat("%s", mutatorName(activeMutator)), hx + 12, hy + 22, 12,
                      ColorAlpha(Color{180, 120, 255, 255}, pulse));
             float frac = 1.0f - (mutatorTimer / mutatorDuration);
             DrawRectangle(hx + 152, hy + 24, (int)(58 * frac), 5, Color{180,120,255,200});
@@ -93,11 +93,11 @@ void Game::drawHudAndOverlays() {
             ? "PORTAL ABERTO - siga o marcador e pressione [E]"
             : TextFormat("FASE %d  -  abates ate o portal: %d/%d",
                          owPhase + 1, owPhaseKills, owPhaseGoal);
-        int pw = MeasureText(pt, 13);
+        int pw = UiFont::measure(pt, 13);
         int pxx = 10, pyy = 56;
         DrawRectangle(pxx, pyy, pw + 28, 22, ColorAlpha({8,12,26,255}, 0.86f));
         DrawRectangle(pxx, pyy, 3, 22, ColorAlpha({0,235,255,255}, 0.9f));
-        DrawText(pt, pxx + 12, pyy + 4, 13,
+        UiFont::draw(pt, pxx + 12, pyy + 4, 13,
                  owPortalOpen ? Color{0,255,180,255} : Color{210,220,235,255});
         DrawLine(pxx, pyy + 22, pxx + pw + 28, pyy + 22, ColorAlpha({0,235,255,255}, 0.35f));
         DrawLine(pxx + 6, pyy + 22, pxx + 14, pyy + 22, ColorAlpha({0,235,255,255}, 0.7f));
@@ -201,15 +201,15 @@ void Game::drawUI() const {
         int ch = 18 * n + 24;
         DrawPanel(cx, cy, cw, ch, C_cyan, 0.72f);
         DrawRectangle(cx, cy, 3, ch, ColorAlpha({0,235,255,255}, 0.85f));
-        DrawText("CONTROLES", cx + 8, cy + 6, 11, ColorAlpha(C_cyan, 0.9f));
+        UiFont::draw("CONTROLES", cx + 8, cy + 6, 11, ColorAlpha(C_cyan, 0.9f));
         for (int i = 0; i < n; i++) {
             int ly = cy + 22 + i * 18;
-            int kw = MeasureText(ctls[i].key, 11);
+            int kw = UiFont::measure(ctls[i].key, 11);
             DrawRectangle(cx + 8, ly - 1, kw + 10, 14, ColorAlpha(ctls[i].col, 0.22f));
             DrawRectangleLinesEx({(float)(cx+8), (float)(ly-1), (float)(kw+10), 14}, 1,
                                  ColorAlpha(ctls[i].col, 0.5f));
-            DrawText(ctls[i].key, cx + 13, ly, 11, ctls[i].col);
-            DrawText(ctls[i].label, cx + 78, ly, 10, ColorAlpha(WHITE, 0.78f));
+            UiFont::draw(ctls[i].key, cx + 13, ly, 11, ctls[i].col);
+            UiFont::draw(ctls[i].label, cx + 78, ly, 10, ColorAlpha(WHITE, 0.78f));
         }
     }
 
@@ -247,16 +247,16 @@ void Game::drawUI() const {
     if (player.leveledUp) {
         float a = std::min(player.levelUpTimer / 2.5f, 1.0f);
         char lvl[48]; snprintf(lvl, sizeof(lvl), "NIVEL %d ALCANCADO!", player.level);
-        int fw = MeasureText(lvl, 20);
-        int fw2 = player.lastPassive.empty() ? 0 : MeasureText(player.lastPassive.c_str(), 12);
+        int fw = UiFont::measure(lvl, 20);
+        int fw2 = player.lastPassive.empty() ? 0 : UiFont::measure(player.lastPassive.c_str(), 12);
         int bw = std::max(fw, fw2) + 36, bh = player.lastPassive.empty() ? 40 : 52;
         int bx = screenWidth/2 - bw/2;
         int by = (openWorldMode && inSafeZone(player.position)) ? 62 : 30;
         DrawPanel(bx, by, bw, bh, C_gold, 0.94f);
-        DrawText(lvl, bx + bw/2 - fw/2, by + (player.lastPassive.empty() ? 11 : 6), 20,
+        UiFont::draw(lvl, bx + bw/2 - fw/2, by + (player.lastPassive.empty() ? 11 : 6), 20,
                  ColorAlpha(C_gold, a));
         if (!player.lastPassive.empty()) {
-            DrawText(player.lastPassive.c_str(), bx + bw/2 - fw2/2, by + 32, 12,
+            UiFont::draw(player.lastPassive.c_str(), bx + bw/2 - fw2/2, by + 32, 12,
                      ColorAlpha({0,255,180,255}, a));
         }
     }
@@ -269,13 +269,13 @@ void Game::drawUI() const {
     // ── NPC prompt ────────────────────────────────────────────────────────────
     if (nearNpcIndex >= 0 && !dialogOpen) {
         DrawPanel(screenWidth/2-110, screenHeight-52, 220, 36, C_gold, 0.88f);
-        DrawText("[E]  FALAR COM NPC",
-                 screenWidth/2 - MeasureText("[E]  FALAR COM NPC",16)/2,
+        UiFont::draw("[E]  FALAR COM NPC",
+                 screenWidth/2 - UiFont::measure("[E]  FALAR COM NPC",16)/2,
                  screenHeight-44, 16, C_gold);
     }
     if (dialogOpen && nearNpcIndex >= 0 && nearNpcIndex < (int)npcs.size()) {
         npcs[nearNpcIndex].showDialog(dialogLine);   // balão do diálogo (vale p/ 3D e 2D)
-        DrawText("[E] Continuar  [ESC] Fechar", 10, screenHeight - 36, 14,
+        UiFont::draw("[E] Continuar  [ESC] Fechar", 10, screenHeight - 36, 14,
                  ColorAlpha(WHITE, 0.7f));
     }
 
@@ -286,13 +286,13 @@ void Game::drawUI() const {
         int boxY = screenHeight - 120; // acima da barra de habilidades
         
         DrawPanel(boxX, boxY, boxW, boxH, C_cyan, 0.85f);
-        DrawText("CHAT:", boxX + 12, boxY + 11, 14, C_gold);
-        DrawText(chatInput.c_str(), boxX + 65, boxY + 11, 14, WHITE);
+        UiFont::draw("CHAT:", boxX + 12, boxY + 11, 14, C_gold);
+        UiFont::draw(chatInput.c_str(), boxX + 65, boxY + 11, 14, WHITE);
         
         // Cursor piscante
         float t = (float)GetTime();
         if (std::fmod(t, 0.8f) < 0.4f) {
-            int cursorX = boxX + 65 + MeasureText(chatInput.c_str(), 14);
+            int cursorX = boxX + 65 + UiFont::measure(chatInput.c_str(), 14);
             DrawRectangle(cursorX + 2, boxY + 10, 2, 16, C_cyan);
         }
     }
@@ -312,19 +312,19 @@ void Game::drawCharacterPanel() const {
 
     int y = panY + 8;
     // ── Linha 1: NIVEL + dificuldade + creditos ──
-    DrawText(TextFormat("NIVEL %d", player.level), panX+8, y, 15, C_gold);
+    UiFont::draw(TextFormat("NIVEL %d", player.level), panX+8, y, 15, C_gold);
     {
         const DifficultySettings& diff = getDifficulty();
-        int bx = panX + 8 + MeasureText("NIVEL 00", 15) + 10;
-        int bw = MeasureText(diff.name, 11) + 10;
+        int bx = panX + 8 + UiFont::measure("NIVEL 00", 15) + 10;
+        int bw = UiFont::measure(diff.name, 11) + 10;
         DrawRectangle(bx, y-1, bw, 17, ColorAlpha(diff.labelColor, 0.20f));
-        DrawText(diff.name, bx+5, y+1, 11, ColorAlpha(diff.labelColor, 0.95f));
+        UiFont::draw(diff.name, bx+5, y+1, 11, ColorAlpha(diff.labelColor, 0.95f));
     }
-    DrawText(TextFormat("$ %d", player.credits), panX+panW - MeasureText(TextFormat("$ %d", player.credits),15) - 10, y, 15, C_gold);
+    UiFont::draw(TextFormat("$ %d", player.credits), panX+panW - UiFont::measure(TextFormat("$ %d", player.credits),15) - 10, y, 15, C_gold);
 
     // ── Linha 2: DMG / DEF / VEL (linha propria) ──
     y += 22;
-    DrawText(TextFormat("DANO %.0f    DEF %.0f%%    VEL %.0f",
+    UiFont::draw(TextFormat("DANO %.0f    DEF %.0f%%    VEL %.0f",
              player.getEffectiveDamage(), player.defense, player.speed),
              panX+8, y, 13, ColorAlpha(WHITE, 0.85f));
 
@@ -333,24 +333,24 @@ void Game::drawCharacterPanel() const {
     {
         float pct = player.health / player.maxHealth;
         Color col = pct > 0.5f ? C_green : pct > 0.25f ? Color{255,180,0,255} : Color{220,30,30,255};
-        DrawText("HP", panX+8, y, 13, ColorAlpha(col, 0.9f));
+        UiFont::draw("HP", panX+8, y, 13, ColorAlpha(col, 0.9f));
         DrawBarH(panX+34, y, 280, 15, pct, col, ColorAlpha(BLACK, 0.5f));
-        DrawText(TextFormat("%d/%d", (int)player.health, (int)player.maxHealth),
+        UiFont::draw(TextFormat("%d/%d", (int)player.health, (int)player.maxHealth),
                  panX+40, y+2, 12, ColorAlpha(WHITE, 0.95f));
         // Escudo/Sobrecarga como rotulo curto no fim da barra de HP
         if (player.isShielded())
-            DrawText("[BARREIRA]", panX+232, y+2, 11, Color{0,235,255,255});
+            UiFont::draw("[BARREIRA]", panX+232, y+2, 11, Color{0,235,255,255});
         else if (player.isOverloaded())
-            DrawText("[SOBRECGA]", panX+232, y+2, 11, Color{255,150,0,255});
+            UiFont::draw("[SOBRECGA]", panX+232, y+2, 11, Color{255,150,0,255});
     }
 
     // ── Linha 4: XP ──
     y += 22;
     {
         float pct = (float)player.xp / player.xpToNextLevel;
-        DrawText("XP", panX+8, y, 13, Color{60,140,255,255});
+        UiFont::draw("XP", panX+8, y, 13, Color{60,140,255,255});
         DrawBarH(panX+34, y, 280, 13, pct, Color{60,140,255,255}, ColorAlpha(BLACK,0.5f));
-        DrawText(TextFormat("%d / %d", player.xp, player.xpToNextLevel),
+        UiFont::draw(TextFormat("%d / %d", player.xp, player.xpToNextLevel),
                  panX+40, y+1, 11, ColorAlpha(WHITE,0.85f));
     }
 
@@ -363,7 +363,7 @@ void Game::drawCharacterPanel() const {
         if (pendingEvolutions > 0) txt += TextFormat("[K] %d evolucao", pendingEvolutions);
         if (player.skillPoints > 0) txt += TextFormat("[X] %d hack", player.skillPoints);
         DrawRectangle(panX+8, y-1, panW-16, 17, ColorAlpha(Color{90,60,0,255}, 0.5f * pulse));
-        DrawText(txt.c_str(), panX+12, y+1, 12, ColorAlpha(Color{255,215,0,255}, 0.6f+0.4f*pulse));
+        UiFont::draw(txt.c_str(), panX+12, y+1, 12, ColorAlpha(Color{255,215,0,255}, 0.6f+0.4f*pulse));
     }
 
     // ── Separador + equipamento ──
@@ -371,10 +371,10 @@ void Game::drawCharacterPanel() const {
     DrawLine(panX+8, y, panX+panW-8, y, ColorAlpha(C_cyan, 0.25f));
     y += 4;
     if (!player.equippedWeapon.isEmpty())
-        DrawText(TextFormat("Arma: %s", player.equippedWeapon.name.c_str()),
+        UiFont::draw(TextFormat("Arma: %s", player.equippedWeapon.name.c_str()),
                  panX+8, y, 12, player.equippedWeapon.color);
     if (!player.equippedArmor.isEmpty())
-        DrawText(TextFormat("Armadura: %s", player.equippedArmor.name.c_str()),
+        UiFont::draw(TextFormat("Armadura: %s", player.equippedArmor.name.c_str()),
                  panX+8, y+15, 12, player.equippedArmor.color);
 
     // ── Proxima passiva (rodape) ──
@@ -385,7 +385,7 @@ void Game::drawCharacterPanel() const {
     else if (player.level < 10) nextPassive = "Prox: Lv10 Protocolo IRON-VIII";
     else if (player.level < 15) nextPassive = "Prox: Lv15 Executor Lendario";
     if (nextPassive[0] != '\0')
-        DrawText(nextPassive, panX+8, panY+panH-17, 11, ColorAlpha(C_gold, 0.7f));
+        UiFont::draw(nextPassive, panX+8, panY+panH-17, 11, ColorAlpha(C_gold, 0.7f));
 }
 
 void Game::drawObjectivesPanel() const {
@@ -404,7 +404,7 @@ void Game::drawObjectivesPanel() const {
     DrawPanel(panX, panY, panW, panH, C_cyan);
 
     // Header
-    DrawText(TextFormat("OBJETIVOS  [CAP.%d]", storyChapter),
+    UiFont::draw(TextFormat("OBJETIVOS  [CAP.%d]", storyChapter),
              panX+10, panY+6, 13, C_gold);
     DrawLine(panX+8, panY+22, panX+panW-8, panY+22, ColorAlpha(C_cyan, 0.3f));
 
@@ -414,15 +414,15 @@ void Game::drawObjectivesPanel() const {
         if (q.completed) continue;
         // Quest title
         Color col = q.active ? Color{255,200,80,255} : ColorAlpha(WHITE, 0.5f);
-        DrawText(TextFormat("[%s] %s", q.active ? "ATIVO" : "INATIVO", q.title.c_str()),
+        UiFont::draw(TextFormat("[%s] %s", q.active ? "ATIVO" : "INATIVO", q.title.c_str()),
                  panX+10, dy, 13, col);
         // Description
-        DrawText(q.description.c_str(), panX+14, dy+16, 11, ColorAlpha(WHITE, 0.6f));
+        UiFont::draw(q.description.c_str(), panX+14, dy+16, 11, ColorAlpha(WHITE, 0.6f));
         // Progress bar
         float pct = q.target > 0 ? (float)q.current / q.target : 0.0f;
         DrawBarH(panX+10, dy+30, panW-20, 8, pct,
                  {0,200,100,255}, ColorAlpha(BLACK,0.5f));
-        DrawText(q.getProgressText().c_str(), panX+14, dy+30, 10,
+        UiFont::draw(q.getProgressText().c_str(), panX+14, dy+30, 10,
                  ColorAlpha(WHITE, 0.75f));
         dy += 52;
         if (++shown >= 4) break;
@@ -433,11 +433,11 @@ void Game::drawObjectivesPanel() const {
         int killsNeeded = bossSpawnThreshold - enemiesKilled;
         if (killsNeeded > 0) {
             DrawLine(panX+8, dy, panX+panW-8, dy, ColorAlpha(C_red, 0.3f));
-            DrawText(TextFormat("BOSS em %d abates", killsNeeded),
+            UiFont::draw(TextFormat("BOSS em %d abates", killsNeeded),
                      panX+10, dy+4, 12, ColorAlpha(C_red, 0.85f));
         }
     } else {
-        DrawText(">> BOSS ATIVO! <<", panX+10, dy+4, 14, C_red);
+        UiFont::draw(">> BOSS ATIVO! <<", panX+10, dy+4, 14, C_red);
     }
 }
 
@@ -496,7 +496,7 @@ void Game::drawSkillsPanel() const {
 
         // Tecla (chip no canto)
         DrawRectangle(sx+4, baseY+4, 20, 16, ColorAlpha(col, 0.92f));
-        DrawText(TextFormat("%d", i+1), sx+9, baseY+5, 12, Color{6,10,20,255});
+        UiFont::draw(TextFormat("%d", i+1), sx+9, baseY+5, 12, Color{6,10,20,255});
 
         // ── Icone PROCEDURAL (sem assets) ─────
         const float cx = sx + slotW/2.0f, cy = baseY + 34.0f;
@@ -540,14 +540,14 @@ void Game::drawSkillsPanel() const {
         }
 
         // Nome
-        int nw = MeasureText(s.name.c_str(), 11);
-        DrawText(s.name.c_str(), sx + slotW/2 - nw/2, baseY + 58, 11,
+        int nw = UiFont::measure(s.name.c_str(), 11);
+        UiFont::draw(s.name.c_str(), sx + slotW/2 - nw/2, baseY + 58, 11,
                  ready ? ColorAlpha(WHITE, 0.95f) : ColorAlpha(WHITE, 0.65f));
 
         // Estado
         if (ready) {
-            int tw = MeasureText("PRONTO", 10);
-            DrawText("PRONTO", sx + slotW/2 - tw/2, baseY + 74, 10, ColorAlpha(col, 0.9f));
+            int tw = UiFont::measure("PRONTO", 10);
+            UiFont::draw("PRONTO", sx + slotW/2 - tw/2, baseY + 74, 10, ColorAlpha(col, 0.9f));
             DrawRectangle(sx+2, baseY+slotH-4, slotW-4, 4, ColorAlpha(col, 0.35f + 0.4f*pul));
         } else {
             // Overlay descendo (lê como "carregando") ANTES dos textos
@@ -555,15 +555,15 @@ void Game::drawSkillsPanel() const {
             DrawRectangle(sx, baseY, slotW, (int)(slotH * cd), ColorAlpha(BLACK, 0.58f));
             Color warm = ColorAlpha({255,150,40,255}, 0.9f);
             std::string cds = TextFormat("%.1fs", s.currentCooldown);
-            int tw = MeasureText(cds.c_str(), 10);
-            DrawText(cds.c_str(), sx + slotW/2 - tw/2, baseY + 74, 10, warm);
+            int tw = UiFont::measure(cds.c_str(), 10);
+            UiFont::draw(cds.c_str(), sx + slotW/2 - tw/2, baseY + 74, 10, warm);
             DrawBarH(sx+2, baseY+slotH-6, slotW-4, 4, 1.0f - cd,
                      {80,150,255,255}, ColorAlpha(BLACK, 0.6f));
         }
 
         // Dano (quando relevante)
         if (s.damage > 0)
-            DrawText(TextFormat("DMG %.0f", s.damage), sx+4, baseY + slotH - 17, 9,
+            UiFont::draw(TextFormat("DMG %.0f", s.damage), sx+4, baseY + slotH - 17, 9,
                      ColorAlpha({255,120,120,255}, 0.75f));
     }
 
@@ -589,15 +589,15 @@ void Game::drawZoneInfo() const {
     if (zoneNameTimer > 0.0f) {
         float alpha = std::min(zoneNameTimer, 1.0f);
         Color c = ColorAlpha(info.portalColor, alpha);
-        DrawText(info.name.c_str(), screenWidth/2 - MeasureText(info.name.c_str(), 40)/2 + 2,
+        UiFont::draw(info.name.c_str(), screenWidth/2 - UiFont::measure(info.name.c_str(), 40)/2 + 2,
                  screenHeight/2 - 38, 40, ColorAlpha(BLACK, alpha * 0.7f));
-        DrawText(info.name.c_str(), screenWidth/2 - MeasureText(info.name.c_str(), 40)/2,
+        UiFont::draw(info.name.c_str(), screenWidth/2 - UiFont::measure(info.name.c_str(), 40)/2,
                  screenHeight/2 - 40, 40, c);
-        DrawText(info.description.c_str(),
-                 screenWidth/2 - MeasureText(info.description.c_str(), 20)/2 + 1,
+        UiFont::draw(info.description.c_str(),
+                 screenWidth/2 - UiFont::measure(info.description.c_str(), 20)/2 + 1,
                  screenHeight/2 + 11, 20, ColorAlpha(BLACK, alpha * 0.7f));
-        DrawText(info.description.c_str(),
-                 screenWidth/2 - MeasureText(info.description.c_str(), 20)/2,
+        UiFont::draw(info.description.c_str(),
+                 screenWidth/2 - UiFont::measure(info.description.c_str(), 20)/2,
                  screenHeight/2 + 10, 20, ColorAlpha(WHITE, alpha));
     }
 }
@@ -616,7 +616,7 @@ void Game::drawQuestHUD() const {
         // Nothing active: tiny label below top bar
         int lx = screenWidth - 120, ly = 32;
         DrawRectangle(lx, ly, 112, 18, ColorAlpha(BLACK, 0.7f));
-        DrawText("[J] MISSOES", lx + 6, ly + 2, 12, ColorAlpha(C_gold, 0.7f));
+        UiFont::draw("[J] MISSOES", lx + 6, ly + 2, 12, ColorAlpha(C_gold, 0.7f));
         return;
     }
     int show = std::min(count, 3);
@@ -641,7 +641,7 @@ void Game::drawQuestHUD() const {
         if (drawn >= 3) break;
 
         // Title
-        DrawText(q.title.c_str(), px + 8, ry, 13, C_cyan);
+        UiFont::draw(q.title.c_str(), px + 8, ry, 13, C_cyan);
 
         // Progress bar
         float pct = (q.target > 0) ? std::min(1.0f, (float)q.current / q.target) : 0.0f;
@@ -655,12 +655,12 @@ void Game::drawQuestHUD() const {
         // por VALOR: getProgressText() devolve std::string, entao o .c_str() de um
         // temporario ja estava liberado quando o DrawText lia (texto virava lixo).
         std::string prog = q.getProgressText();
-        DrawText(prog.c_str(), px + 8,  ry + 27, 11, ColorAlpha(WHITE, 0.85f));
-        DrawText(q.npcOwner.c_str(), px + panW - MeasureText(q.npcOwner.c_str(),10) - 6,
+        UiFont::draw(prog.c_str(), px + 8,  ry + 27, 11, ColorAlpha(WHITE, 0.85f));
+        UiFont::draw(q.npcOwner.c_str(), px + panW - UiFont::measure(q.npcOwner.c_str(),10) - 6,
                  ry + 27, 10, ColorAlpha(C_cyan, 0.7f));
 
         // Reward hint
-        DrawText(TextFormat("+%dHP  +%dXP", (int)q.rewardHP, q.rewardXP),
+        UiFont::draw(TextFormat("+%dHP  +%dXP", (int)q.rewardHP, q.rewardXP),
                  px + 8, ry + 39, 10, ColorAlpha(C_green, 0.75f));
 
         ry += rowH;
@@ -677,9 +677,9 @@ void Game::drawQuestLog() const {
 
     DrawPanel(x - 10, y - 10, w, panelH, {255,200,0,255}, 0.92f);
     DrawRectangle(x - 10, y - 10, 3, panelH, ColorAlpha({255,200,0,255}, 0.85f));
-    DrawText("DIARIO DE MISSOES [J]:", x, y, 18, {255,215,40,255});
+    UiFont::draw("DIARIO DE MISSOES [J]:", x, y, 18, {255,215,40,255});
     if (totalRows > visibleRows) {
-        DrawText(TextFormat("%d-%d / %d  [Scroll/Setas]",
+        UiFont::draw(TextFormat("%d-%d / %d  [Scroll/Setas]",
                  scroll + 1, std::min(totalRows, scroll + visibleRows), totalRows),
                  x + w - 210, y + 4, 12, ColorAlpha(WHITE, 0.7f));
     }
@@ -692,22 +692,22 @@ void Game::drawQuestLog() const {
         const auto& q = quests[i];
         Color col = q.completed ? GREEN : (q.active ? YELLOW : DARKGRAY);
         const char* status = q.completed ? "[CONCLUIDA]" : "[ATIVA]";
-        DrawText(TextFormat("%s %s", status, q.title.c_str()), x, listY + dy, 15, col);
+        UiFont::draw(TextFormat("%s %s", status, q.title.c_str()), x, listY + dy, 15, col);
         std::string prog = q.getProgressText();
-        DrawText(TextFormat("  %s  %s", q.description.c_str(), prog.c_str()),
+        UiFont::draw(TextFormat("  %s  %s", q.description.c_str(), prog.c_str()),
                  x, listY + dy + 18, 13, WHITE);
         if (!q.rewardEquip.isEmpty()) {
-            DrawText(TextFormat("  Recomp: %s +%dHP +%dXP",
+            UiFont::draw(TextFormat("  Recomp: %s +%dHP +%dXP",
                      q.rewardEquip.name.c_str(), (int)q.rewardHP, q.rewardXP),
                      x, listY + dy + 35, 12, q.rewardEquip.color);
         } else {
-            DrawText(TextFormat("  Recomp: +%dHP +%dXP", (int)q.rewardHP, q.rewardXP),
+            UiFont::draw(TextFormat("  Recomp: +%dHP +%dXP", (int)q.rewardHP, q.rewardXP),
                      x, listY + dy + 35, 12, ColorAlpha({0,220,100,255}, 0.85f));
         }
         dy += rowH;
     }
     EndScissorMode();
-    DrawText("[J/ESC] Fechar", x, listY + listH + 4, 11, ColorAlpha(WHITE, 0.6f));
+    UiFont::draw("[J/ESC] Fechar", x, listY + listH + 4, 11, ColorAlpha(WHITE, 0.6f));
 }
 
 void Game::drawMinimap() const {
@@ -749,7 +749,7 @@ void Game::drawMinimap() const {
     DrawRectangle(mapX, mapY - 12, 54, 13, ColorAlpha({0,235,255,255}, 0.25f));
     DrawRectangleLinesEx({(float)mapX, (float)(mapY-12), 54.f, 13.f}, 1,
                          ColorAlpha({0,235,255,255}, 0.6f));
-    DrawText("RADAR", mapX + 4, mapY - 11, 10, ColorAlpha({0,235,255,255}, 0.95f));
+    UiFont::draw("RADAR", mapX + 4, mapY - 11, 10, ColorAlpha({0,235,255,255}, 0.95f));
 
     // Clipping region background
     DrawRectangle(mapX, mapY, mapW, mapH, ColorAlpha({5,10,20,255}, 0.9f));
@@ -786,7 +786,7 @@ void Game::drawMinimap() const {
                 DrawLine(mapX, l2, mapX + mapW, l2, ColorAlpha({0,235,255,255}, 0.10f));
             }
         }
-        DrawText(TextFormat("FASE %d", owPhase + 1), mapX + 60, mapY - 11, 10,
+        UiFont::draw(TextFormat("FASE %d", owPhase + 1), mapX + 60, mapY - 11, 10,
                  ColorAlpha({0,235,255,255}, 0.9f));
     }
 
@@ -978,17 +978,17 @@ void Game::drawCombatOverlays() const {
                 DrawTriangle(tip, b2, b1, ColorAlpha(portalCol, pulse));
                 DrawTriangleLines(tip, b2, b1, ColorAlpha(WHITE, 0.5f));
                 // Rotulo inconfundivel: nao se confunde com os indicadores de inimigo.
-                int lw = MeasureText("PORTAL", 11);
+                int lw = UiFont::measure("PORTAL", 11);
                 float lx = tx - dx * (aLen + 6.0f) - lw * 0.5f;
                 float ly = ty - dy * (aLen + 6.0f) - 6.0f;
-                DrawText("PORTAL", (int)lx, (int)ly, 11, ColorAlpha(portalCol, pulse));
+                UiFont::draw("PORTAL", (int)lx, (int)ly, 11, ColorAlpha(portalCol, pulse));
             }
         } else {
             // portal visivel: anel pulsante sobre ele (nao depende de zoom)
             DrawCircleLines((int)screenPos.x, (int)screenPos.y, 16.0f + pulse * 4.0f,
                             ColorAlpha(portalCol, 0.9f));
             DrawCircle((int)screenPos.x, (int)screenPos.y, 4, ColorAlpha(portalCol, pulse));
-            DrawText("PORTAL", (int)screenPos.x - MeasureText("PORTAL", 11) / 2,
+            UiFont::draw("PORTAL", (int)screenPos.x - UiFont::measure("PORTAL", 11) / 2,
                      (int)screenPos.y - 30, 11, ColorAlpha(portalCol, pulse));
         }
     }
@@ -1099,10 +1099,10 @@ void Game::drawCombatOverlays() const {
         DrawRectangleLinesEx({(float)bx,(float)by,(float)bw,(float)bh}, 1.5f,
                              ColorAlpha(barFill, pulse * 0.9f));
         const char* bn = bossName(boss->type);
-        int nw = MeasureText(bn, 16);
-        DrawText(bn, screenWidth/2 - nw/2, by - 19, 16,
+        int nw = UiFont::measure(bn, 16);
+        UiFont::draw(bn, screenWidth/2 - nw/2, by - 19, 16,
                  ColorAlpha(Color{255, 230, 230, 255}, hpPct < 0.30f ? pulse : 1.0f));
-        DrawText(TextFormat("%d / %d  HP  (%.1f%%)", (int)boss->health,
+        UiFont::draw(TextFormat("%d / %d  HP  (%.1f%%)", (int)boss->health,
                  (int)boss->maxHealth, hpPct * 100.0f),
                  screenWidth/2 - bw/2 + 4, by + bh + 4, 12, ColorAlpha(WHITE, 0.75f));
     }

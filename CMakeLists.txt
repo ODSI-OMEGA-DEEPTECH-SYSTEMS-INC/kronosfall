@@ -130,6 +130,7 @@ add_executable(darknet_tests
     src/ShopSystem.cpp
     src/AudioManager.cpp
     src/Loc.cpp
+    src/UiFont.cpp
     src/WorldEvent.cpp
     src/EndgameMode.cpp
     src/CrashLog.cpp

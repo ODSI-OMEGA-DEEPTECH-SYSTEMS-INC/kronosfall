@@ -1,7 +1,11 @@
 #include "Achievement.h"
+#include "UiFont.h"
 #include "Player.h"
+#include "UiFont.h"
 #include "AudioManager.h"
+#include "UiFont.h"
 #include "SteamIntegration.h"
+#include "UiFont.h"
 #include <cmath>
 #include <cstdint>
 #include <algorithm>
@@ -185,7 +189,7 @@ void AchievementSystem::renderPopup(int screenW, int screenH) const {
     }
 
     const char* txt = entry.text.c_str();
-    int tw  = MeasureText(txt, 14);
+    int tw  = UiFont::measure(txt, 14);
     int bw  = tw + 24;
     int bh  = 32;
     int bx  = screenW - bw - 10 + (int)slideX;
@@ -194,7 +198,7 @@ void AchievementSystem::renderPopup(int screenW, int screenH) const {
     DrawRectangle(bx, by, bw, bh, ColorAlpha({10, 20, 10, 255}, 0.92f * alpha));
     DrawRectangleLinesEx({(float)bx,(float)by,(float)bw,(float)bh}, 2.0f,
                          ColorAlpha(entry.color, 0.95f * alpha));
-    DrawText(txt, bx + 12, by + 9, 14, ColorAlpha(entry.color, alpha));
+    UiFont::draw(txt, bx + 12, by + 9, 14, ColorAlpha(entry.color, alpha));
 }
 
 void AchievementSystem::onKill(int totalKills) {

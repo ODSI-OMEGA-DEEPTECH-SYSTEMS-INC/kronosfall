@@ -1,5 +1,7 @@
 #include "Item.h"
+#include "UiFont.h"
 #include "Effects.h"
+#include "UiFont.h"
 #include <raymath.h>
 #include <cmath>
 #include <algorithm>
@@ -376,10 +378,10 @@ void Item::drawDropEffect() const {
 
         // Floating tier label above beam
         const char* lbl = (rarity == ItemRarity::Omega) ? "!! OMEGA !!" : "!! LENDARIO !!";
-        int tw = MeasureText(lbl, 16);
+        int tw = UiFont::measure(lbl, 16);
         float labelY = position.y - beamH * 0.55f;
         float labelAlpha = alpha * (0.6f + 0.4f * std::sin(t2 * 4.0f));
-        DrawText(lbl, (int)(position.x) - tw / 2, (int)labelY,
+        UiFont::draw(lbl, (int)(position.x) - tw / 2, (int)labelY,
                  16, ColorAlpha(col, labelAlpha));
     }
 }
@@ -583,13 +585,13 @@ void Item::render() const {
         DrawGlowCircle(pos, radius * 0.35f, ColorAlpha({255,240,120,255}, alpha), 2.0f);
         // Simbolo "$"
         if (scaleX > 0.3f) {
-            DrawText("$", ix - 4, iy - 5, 10, ColorAlpha(WHITE, scaleX * alpha));
+            UiFont::draw("$", ix - 4, iy - 5, 10, ColorAlpha(WHITE, scaleX * alpha));
         }
         // Valor
         {
             const char* vt = TextFormat("+%d", value);
-            int tw = MeasureText(vt, 10);
-            DrawText(vt, ix - tw/2, iy - (int)radius - 12,
+            int tw = UiFont::measure(vt, 10);
+            UiFont::draw(vt, ix - tw/2, iy - (int)radius - 12,
                      10, ColorAlpha({255,220,80,255}, alpha));
         }
         break;
@@ -784,11 +786,11 @@ void Item::render() const {
         std::string displayName = (rarity >= ItemRarity::Legendary)
             ? (std::string("[") + rarityToName(rarity) + "] " + name)
             : name;
-        int tw = MeasureText(displayName.c_str(), 10);
+        int tw = UiFont::measure(displayName.c_str(), 10);
         // Fundo escuro para legibilidade
         DrawRectangle(ix - tw/2 - 3, iy - (int)radius - 16, tw + 6, 13,
                       ColorAlpha(BLACK, 0.55f * alpha));
-        DrawText(displayName.c_str(), ix - tw/2, iy - (int)radius - 14,
+        UiFont::draw(displayName.c_str(), ix - tw/2, iy - (int)radius - 14,
                  10, ColorAlpha(labelCol, alpha));
 
         // Linha de bônus principal (Epic+) — mostra a vantagem do afixo
@@ -799,8 +801,8 @@ void Item::render() const {
             else if (bonusDefense   > 0) stat = TextFormat("+%.0f DEF",  bonusDefense);
             else if (bonusSpeed     > 0) stat = TextFormat("+%.0f VEL",  bonusSpeed);
             if (!stat.empty()) {
-                int sw = MeasureText(stat.c_str(), 9);
-                DrawText(stat.c_str(), ix - sw/2, iy - (int)radius - 28, 9,
+                int sw = UiFont::measure(stat.c_str(), 9);
+                UiFont::draw(stat.c_str(), ix - sw/2, iy - (int)radius - 28, 9,
                          ColorAlpha({255,230,150,255}, alpha));
             }
         }

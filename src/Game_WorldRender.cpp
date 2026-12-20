@@ -2404,10 +2404,10 @@ void Game::renderWorld3D() {
 
         Vector2 s = proj(b.position, 56.0f); // altura 56
         const char* lbl = TextFormat("[CLIQUE] %s  $%d   %d/%d", unit, cost, n, cap);
-        int tw = MeasureText(lbl, 11);
+        int tw = UiFont::measure(lbl, 11);
         DrawRectangle((int)(s.x - tw/2 - 4), (int)(s.y - 2), tw + 8, 16, ColorAlpha(BLACK, 0.7f));
         DrawRectangleLines((int)(s.x - tw/2 - 4), (int)(s.y - 2), tw + 8, 16, ColorAlpha(Color{120,200,255,255}, 0.7f));
-        DrawText(lbl, (int)(s.x - tw/2), (int)s.y, 11, Color{180,220,255,255});
+        UiFont::draw(lbl, (int)(s.x - tw/2), (int)s.y, 11, Color{180,220,255,255});
 
         // Barra de producao automatica
         float effRate = b.productionRate > 0.001f ? b.productionRate : 1.0f;
@@ -2423,7 +2423,7 @@ void Game::renderWorld3D() {
         // Badge de nivel
         const char* lvTxt = TextFormat("Lv%d", b.level);
         Vector2 s = proj(b.position, 0.0f);
-        DrawText(lvTxt, (int)(s.x + 16), (int)(s.y - 38), 11,
+        UiFont::draw(lvTxt, (int)(s.x + 16), (int)(s.y - 38), 11,
                  b.level >= Building::MAX_LEVEL ? Color{255,215,0,255} : Color{120,220,255,255});
 
         // Painel completo se perto do jogador
@@ -2435,15 +2435,15 @@ void Game::renderWorld3D() {
             DrawRectangle(px - pw/2, py, pw, ph, ColorAlpha(BLACK, 0.8f));
             DrawRectangleLinesEx({(float)(px-pw/2),(float)py,(float)pw,(float)ph}, 1.0f,
                                  ColorAlpha(Color{0,200,255,255}, 0.7f));
-            DrawText(TextFormat("%s  [Lv %d/%d]", name, b.level, Building::MAX_LEVEL),
+            UiFont::draw(TextFormat("%s  [Lv %d/%d]", name, b.level, Building::MAX_LEVEL),
                      px - pw/2 + 6, py + 4, 12, Color{0,220,255,255});
-            DrawText(BuildingSystem::COSTS[(int)b.type].desc, px - pw/2 + 6, py + 20, 9, Color{200,200,210,255});
+            UiFont::draw(BuildingSystem::COSTS[(int)b.type].desc, px - pw/2 + 6, py + 20, 9, Color{200,200,210,255});
             if (b.level < Building::MAX_LEVEL) {
-                DrawText(TextFormat("[U] Evoluir Lv%d->Lv%d  ($%d)",
+                UiFont::draw(TextFormat("[U] Evoluir Lv%d->Lv%d  ($%d)",
                          b.level, b.level+1, buildingSystem.upgradeCostFor(b)),
                          px - pw/2 + 6, py + 44, 11, Color{255,215,0,255});
             } else {
-                DrawText("NIVEL MAXIMO", px - pw/2 + 6, py + 44, 11, Color{255,215,0,255});
+                UiFont::draw("NIVEL MAXIMO", px - pw/2 + 6, py + 44, 11, Color{255,215,0,255});
             }
         }
     }
@@ -2456,9 +2456,9 @@ void Game::renderWorld3D() {
             Color c = resourceColor(n.type);
             DrawCircleLines((int)s.x, (int)s.y, 22.0f, ColorAlpha(c, 0.8f));
             const char* lbl = TextFormat("[H] Minerar %s (%d)", resourceName(n.type), n.amount);
-            int w = MeasureText(lbl, 11);
+            int w = UiFont::measure(lbl, 11);
             DrawRectangle((int)s.x - w/2 - 4, (int)s.y - 46, w + 8, 16, ColorAlpha(BLACK, 0.7f));
-            DrawText(lbl, (int)s.x - w/2, (int)s.y - 44, 11, c);
+            UiFont::draw(lbl, (int)s.x - w/2, (int)s.y - 44, 11, c);
             if (n.harvestProg > 0.0f) {
                 DrawRectangle((int)s.x - 20, (int)s.y - 28, 40, 5, ColorAlpha(BLACK, 0.6f));
                 DrawRectangle((int)s.x - 20, (int)s.y - 28, (int)(40 * n.harvestProg), 5, c);
@@ -2474,15 +2474,15 @@ void Game::renderWorld3D() {
         Vector2 s = proj(ge.position, 0.0f);
         // Name label
         const char* eName = ge.equip.name.c_str();
-        int ew = MeasureText(eName, 11);
-        DrawText(eName, (int)(s.x - ew/2), (int)(s.y - 30), 11, ColorAlpha(ge.equip.color, fade));
+        int ew = UiFont::measure(eName, 11);
+        UiFont::draw(eName, (int)(s.x - ew/2), (int)(s.y - 30), 11, ColorAlpha(ge.equip.color, fade));
         // E-prompt when player nearby
         float dist = Vector2Distance(player.position, ge.position);
         if (dist < 60.0f) {
             const char* pr = "[E] EQUIPAR";
-            int pw = MeasureText(pr, 12);
+            int pw = UiFont::measure(pr, 12);
             DrawRectangle((int)(s.x - pw/2 - 4), (int)(s.y - 50), pw + 8, 18, ColorAlpha(BLACK, 0.7f));
-            DrawText(pr, (int)(s.x - pw/2), (int)(s.y - 48), 12, ColorAlpha({255,210,0,255}, 1.0f));
+            UiFont::draw(pr, (int)(s.x - pw/2), (int)(s.y - 48), 12, ColorAlpha({255,210,0,255}, 1.0f));
         }
     }
 
@@ -2514,9 +2514,9 @@ void Game::renderWorld3D() {
     if (netActive) {
         for (const auto& p : net.peers()) {
             Vector2 headS = proj({p.x, p.y}, 48.0f);
-            int w = MeasureText(p.name, 11);
+            int w = UiFont::measure(p.name, 11);
             DrawRectangle((int)headS.x - w/2 - 3, (int)headS.y - 12, w + 6, 14, ColorAlpha(BLACK, 0.6f));
-            DrawText(p.name, (int)headS.x - w/2, (int)headS.y - 10, 11, ColorAlpha(WHITE, 0.95f));
+            UiFont::draw(p.name, (int)headS.x - w/2, (int)headS.y - 10, 11, ColorAlpha(WHITE, 0.95f));
             DrawCircle((int)headS.x + w/2 + 8, (int)headS.y - 5, 3.0f, Color{0,255,80,255}); // online dot
         }
     }
@@ -2559,8 +2559,8 @@ void Game::renderWorld3D() {
             const char* tierLabel = e.evolTier == 1 ? "[VET]" : e.evolTier == 2 ? "[ELT]" : "[LND]";
             Color tierCol = e.evolTier == 1 ? Color{0,220,100,255} :
                             e.evolTier == 2 ? Color{100,180,255,255} : Color{255,160,0,255};
-            int tw = MeasureText(tierLabel, 9);
-            DrawText(tierLabel, (int)(barPos.x - tw/2), (int)(barPos.y - 11), 9, tierCol);
+            int tw = UiFont::measure(tierLabel, 9);
+            UiFont::draw(tierLabel, (int)(barPos.x - tw/2), (int)(barPos.y - 11), 9, tierCol);
         }
 
         // Nome de Elite Mod (0..5)

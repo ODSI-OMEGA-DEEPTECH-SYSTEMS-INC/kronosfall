@@ -1,4 +1,5 @@
 #include "ShopSystem.h"
+#include "UiFont.h"
 #include <raylib.h>
 #include <cmath>
 
@@ -221,14 +222,14 @@ void ShopSystem::render(int playerCredits, int screenW, int screenH) const {
 
     // TÃ­tulo
     const char* titulo = "LOJA // RESISTENCIA";
-    int tw = MeasureText(titulo, 32);
-    DrawText(titulo, screenW/2 - tw/2, panY + 16, 32, C_cyan);
+    int tw = UiFont::measure(titulo, 32);
+    UiFont::draw(titulo, screenW/2 - tw/2, panY + 16, 32, C_cyan);
 
     // Linha separadora
     DrawLine(panX+20, panY+58, panX+panW-20, panY+58, ColorAlpha(C_cyan, 0.4f));
 
     // Subtitulo
-    DrawText("CATALOGO DE EQUIPAMENTOS E SUPRIMENTOS", panX+24, panY+64, 12,
+    UiFont::draw("CATALOGO DE EQUIPAMENTOS E SUPRIMENTOS", panX+24, panY+64, 12,
              ColorAlpha(C_cyan, 0.5f));
 
     // â”€â”€ Lista de itens (coluna esquerda) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -268,7 +269,7 @@ void ShopSystem::render(int playerCredits, int screenW, int screenH) const {
 
         // Nome do item
         Color nameCol = isSel ? C_sel : WHITE;
-        DrawText(si.name.c_str(), listX + 18, ry + 6, 15, nameCol);
+        UiFont::draw(si.name.c_str(), listX + 18, ry + 6, 15, nameCol);
 
         // Tag de tipo
         const char* tag = si.isCosmetic ? "[COS]" :
@@ -279,14 +280,14 @@ void ShopSystem::render(int playerCredits, int screenW, int screenH) const {
         Color C_item = {0, 210, 80, 255};
         Color tagCol = si.isCosmetic ? C_gold :
                        si.isEquipment ? C_cyan : C_item;
-        DrawText(tag, listX + 18, ry + rowH - 18, 11, ColorAlpha(tagCol, 0.8f));
+        UiFont::draw(tag, listX + 18, ry + rowH - 18, 11, ColorAlpha(tagCol, 0.8f));
 
         // PreÃ§o (amarelo dourado)
         const char* priceStr = TextFormat("%d cr", si.price);
-        int pw = MeasureText(priceStr, 14);
+        int pw = UiFont::measure(priceStr, 14);
         bool canAfford = (playerCredits >= si.price);
         Color priceCol = canAfford ? C_gold : Color{180,60,60,255};
-        DrawText(priceStr, listX + listW - pw - 20, ry + 10, 14, priceCol);
+        UiFont::draw(priceStr, listX + listW - pw - 20, ry + 10, 14, priceCol);
     }
 
     // Barra de scroll lateral (se necessÃ¡rio)
@@ -313,14 +314,14 @@ void ShopSystem::render(int playerCredits, int screenW, int screenH) const {
         const ShopItem& sel = items[selected];
 
         // Nome do item selecionado
-        int snw = MeasureText(sel.name.c_str(), 20);
-        DrawText(sel.name.c_str(), detX + detW/2 - snw/2, detY + 14, 20, sel.color);
+        int snw = UiFont::measure(sel.name.c_str(), 20);
+        UiFont::draw(sel.name.c_str(), detX + detW/2 - snw/2, detY + 14, 20, sel.color);
 
         // Linha separadora interna
         DrawLine(detX+12, detY+40, detX+detW-12, detY+40, ColorAlpha(sel.color, 0.3f));
 
         // DescriÃ§Ã£o
-        DrawText(sel.description.c_str(), detX + 12, detY + 50, 13, ColorAlpha(WHITE, 0.85f));
+        UiFont::draw(sel.description.c_str(), detX + 12, detY + 50, 13, ColorAlpha(WHITE, 0.85f));
 
         // EstatÃ­sticas do equipamento
         if (sel.isEquipment) {
@@ -330,49 +331,49 @@ void ShopSystem::render(int playerCredits, int screenW, int screenH) const {
             const char* slotName =
                 eq.slot == EquipSlot::Weapon  ? "SLOT: ARMA"    :
                 eq.slot == EquipSlot::Armor   ? "SLOT: ARMADURA" : "SLOT: IMPLANT";
-            DrawText(slotName, detX + 12, sy, 13, ColorAlpha(C_cyan, 0.8f));
+            UiFont::draw(slotName, detX + 12, sy, 13, ColorAlpha(C_cyan, 0.8f));
             sy += 20;
 
-            DrawText(TextFormat("TIER: %d", eq.tier), detX + 12, sy, 13,
+            UiFont::draw(TextFormat("TIER: %d", eq.tier), detX + 12, sy, 13,
                      ColorAlpha(C_gold, 0.8f));
             sy += 20;
 
             if (eq.slot == EquipSlot::Weapon) {
-                DrawText(TextFormat("DMG:    +%.0f", eq.primary),   detX+12, sy, 13, {0,255,100,255}); sy+=18;
-                DrawText(TextFormat("RANGE:  +%.0f", eq.secondary), detX+12, sy, 13, {0,200,255,255}); sy+=18;
+                UiFont::draw(TextFormat("DMG:    +%.0f", eq.primary),   detX+12, sy, 13, {0,255,100,255}); sy+=18;
+                UiFont::draw(TextFormat("RANGE:  +%.0f", eq.secondary), detX+12, sy, 13, {0,200,255,255}); sy+=18;
             } else if (eq.slot == EquipSlot::Armor) {
-                DrawText(TextFormat("HP:    +%.0f",  eq.primary),   detX+12, sy, 13, {0,255,100,255}); sy+=18;
-                DrawText(TextFormat("DEF:   +%.0f%%", eq.secondary),detX+12, sy, 13, {100,200,255,255}); sy+=18;
+                UiFont::draw(TextFormat("HP:    +%.0f",  eq.primary),   detX+12, sy, 13, {0,255,100,255}); sy+=18;
+                UiFont::draw(TextFormat("DEF:   +%.0f%%", eq.secondary),detX+12, sy, 13, {100,200,255,255}); sy+=18;
             } else { // Implant
-                DrawText(TextFormat("VEL:   +%.0f",  eq.primary),   detX+12, sy, 13, {255,100,255,255}); sy+=18;
+                UiFont::draw(TextFormat("VEL:   +%.0f",  eq.primary),   detX+12, sy, 13, {255,100,255,255}); sy+=18;
                 if (eq.secondary > 0.0f)
-                    DrawText(TextFormat("XP x%.1f", eq.secondary),  detX+12, sy, 13, {255,220,80,255}); sy+=18;
+                    UiFont::draw(TextFormat("XP x%.1f", eq.secondary),  detX+12, sy, 13, {255,220,80,255}); sy+=18;
             }
         } else if (sel.isCosmetic) {
-            DrawText("EFEITO: COSMETICO", detX+12, detY+80, 13, C_gold);
-            DrawText("Sem bonus de combate.", detX+12, detY+100, 12, ColorAlpha(WHITE,0.6f));
-            DrawText("Muda a cor do personagem.", detX+12, detY+118, 12, ColorAlpha(WHITE,0.6f));
+            UiFont::draw("EFEITO: COSMETICO", detX+12, detY+80, 13, C_gold);
+            UiFont::draw("Sem bonus de combate.", detX+12, detY+100, 12, ColorAlpha(WHITE,0.6f));
+            UiFont::draw("Muda a cor do personagem.", detX+12, detY+118, 12, ColorAlpha(WHITE,0.6f));
 
             // Preview da cor
             DrawRectangle(detX+12, detY+140, 40, 40, sel.cosmeticColor);
             DrawRectangleLinesEx({(float)(detX+12),(float)(detY+140), 40,40}, 1.5f, WHITE);
-            DrawText("COR", detX+56, detY+154, 12, ColorAlpha(WHITE,0.7f));
+            UiFont::draw("COR", detX+56, detY+154, 12, ColorAlpha(WHITE,0.7f));
         } else {
             // Consumivel
-            DrawText("TIPO: CONSUMIVEL", detX+12, detY+80, 13, {0,210,80,255});
+            UiFont::draw("TIPO: CONSUMIVEL", detX+12, detY+80, 13, {0,210,80,255});
             if (sel.item.type == ItemType::HealthPack)
-                DrawText("Restaura 30 HP ao coletar.", detX+12, detY+100, 12, {0,255,80,255});
+                UiFont::draw("Restaura 30 HP ao coletar.", detX+12, detY+100, 12, {0,255,80,255});
             else if (sel.item.type == ItemType::EnergyCore)
-                DrawText("Ativa escudo por 2.5s ao coletar.", detX+12, detY+100, 12, {0,200,255,255});
+                UiFont::draw("Ativa escudo por 2.5s ao coletar.", detX+12, detY+100, 12, {0,200,255,255});
         }
 
         // PreÃ§o em destaque
         DrawLine(detX+12, detY+detH-60, detX+detW-12, detY+detH-60, ColorAlpha(C_gold, 0.3f));
         bool canAfford = (playerCredits >= sel.price);
         Color pCol = canAfford ? C_gold : Color{200,50,50,255};
-        DrawText(TextFormat("PRECO: %d cr", sel.price), detX+12, detY+detH-50, 16, pCol);
+        UiFont::draw(TextFormat("PRECO: %d cr", sel.price), detX+12, detY+detH-50, 16, pCol);
         if (!canAfford)
-            DrawText("CREDITOS INSUFICIENTES", detX+12, detY+detH-28, 12, {200,60,60,255});
+            UiFont::draw("CREDITOS INSUFICIENTES", detX+12, detY+detH-28, 12, {200,60,60,255});
     }
 
     // â”€â”€ CrÃ©ditos do player (canto direito inferior) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -381,7 +382,7 @@ void ShopSystem::render(int playerCredits, int screenW, int screenH) const {
     int credY = panY + panH - 48;
     DrawRectangle(credX, credY, credW, 36, ColorAlpha({0,20,10,255}, 0.85f));
     DrawRectangleLinesEx({(float)credX,(float)credY,(float)credW,36}, 1, C_gold);
-    DrawText(TextFormat("CREDITOS: %d", playerCredits), credX + 12, credY + 10, 16, C_gold);
+    UiFont::draw(TextFormat("CREDITOS: %d", playerCredits), credX + 12, credY + 10, 16, C_gold);
 
     // â”€â”€ Botoes clicaveis: COMPRAR / FECHAR â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     Rectangle buyBtn   = {(float)(screenW/2-170),(float)(panY+panH-58),150,32};
@@ -394,26 +395,26 @@ void ShopSystem::render(int playerCredits, int screenW, int screenH) const {
     Color buyCol = canBuy ? (buyHover?Color{0,255,150,255}:Color{0,210,120,255}) : Color{90,90,90,255};
     DrawRectangleRec(buyBtn, ColorAlpha(buyCol, buyHover?0.35f:0.20f));
     DrawRectangleLinesEx(buyBtn, buyHover?2.5f:1.5f, buyCol);
-    DrawText("COMPRAR", (int)buyBtn.x+30, (int)buyBtn.y+8, 18, buyCol);
+    UiFont::draw("COMPRAR", (int)buyBtn.x+30, (int)buyBtn.y+8, 18, buyCol);
     DrawRectangleRec(closeBtn, ColorAlpha(closeHover?Color{255,120,120,255}:Color{200,80,80,255}, closeHover?0.3f:0.18f));
     DrawRectangleLinesEx(closeBtn, closeHover?2.5f:1.5f, Color{255,120,120,255});
-    DrawText("FECHAR", (int)closeBtn.x+40, (int)closeBtn.y+8, 18, Color{255,160,160,255});
+    UiFont::draw("FECHAR", (int)closeBtn.x+40, (int)closeBtn.y+8, 18, Color{255,160,160,255});
 
     // â”€â”€ Controles (rodapÃ©) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const char* ctrl = "Mouse: passe o cursor e clique  -  duplo-clique no item compra  -  [TAB] fechar";
-    int cw = MeasureText(ctrl, 12);
-    DrawText(ctrl, screenW/2 - cw/2, panY + panH - 20, 12, ColorAlpha(C_cyan, 0.6f));
+    int cw = UiFont::measure(ctrl, 12);
+    UiFont::draw(ctrl, screenW/2 - cw/2, panY + panH - 20, 12, ColorAlpha(C_cyan, 0.6f));
 
     // â”€â”€ Mensagem de compra â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     if (buyMsgTimer > 0.0f) {
         float alpha = buyMsgTimer < 0.5f ? buyMsgTimer / 0.5f : 1.0f;
-        int mw = MeasureText(buyMsg.c_str(), 22);
+        int mw = UiFont::measure(buyMsg.c_str(), 22);
         int mx = screenW/2 - mw/2;
         int my = screenH/2 - 50;
         DrawRectangle(mx - 16, my - 8, mw + 32, 40, ColorAlpha({0,30,20,255}, 0.92f));
         DrawRectangleLinesEx({(float)(mx-16),(float)(my-8),(float)(mw+32),40}, 1.5f,
                              ColorAlpha({0,255,150,255}, alpha));
-        DrawText(buyMsg.c_str(), mx, my, 22, ColorAlpha({0,255,150,255}, alpha));
+        UiFont::draw(buyMsg.c_str(), mx, my, 22, ColorAlpha({0,255,150,255}, alpha));
     }
 }
 

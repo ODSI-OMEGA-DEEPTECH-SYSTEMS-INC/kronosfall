@@ -1,4 +1,5 @@
 #include "NPC.h"
+#include "UiFont.h"
 #include <raymath.h>
 #include <cmath>
 #include <sstream>
@@ -311,12 +312,12 @@ void NPC::render() const {
     }
     if (!g_voxelCapture) {
         if (hasQuest) {
-            DrawText("!", (int)position.x - 4, (int)position.y - 50, 28, GOLD);
+            UiFont::draw("!", (int)position.x - 4, (int)position.y - 50, 28, GOLD);
         }
         if (hasNewDialogue && dialogues.size() > 0) {
-            DrawText("!", (int)position.x + 6, (int)position.y - 52, 20, Color{255, 220, 0, 255});
+            UiFont::draw("!", (int)position.x + 6, (int)position.y - 52, 20, Color{255, 220, 0, 255});
         }
-        DrawText(name.c_str(), (int)position.x - (int)name.size() * 4,
+        UiFont::draw(name.c_str(), (int)position.x - (int)name.size() * 4,
                  (int)position.y + 30, 14, WHITE);
     }
 }
@@ -344,7 +345,7 @@ void NPC::drawBody() const {
             DrawRectangle(px+8, py-5, 10, 14, Color{120,80,20,255});
             DrawCircle(px-4, py-22, 2.0f, Color{0,255,200,255});
             DrawCircle(px+4, py-22, 2.0f, Color{0,255,200,255});
-            DrawText("$", px+8, py-30, 14, Color{255,220,0,255});
+            UiFont::draw("$", px+8, py-30, 14, Color{255,220,0,255});
             break;
         }
         case NPCType::Blacksmith: {
@@ -427,19 +428,19 @@ void NPC::drawBody() const {
     // ! de novo dialogo
     if (hasNewDialogue) {
         float pulse = sinf(glowPulse * 4.0f) * 0.4f + 0.6f;
-        DrawText("!", px-5, py-52, 22, ColorAlpha(Color{255,220,0,255}, pulse));
+        UiFont::draw("!", px-5, py-52, 22, ColorAlpha(Color{255,220,0,255}, pulse));
     }
 }
 
 void NPC::drawNameplate() const {
-    int tw = MeasureText(name.c_str(), 13);
+    int tw = UiFont::measure(name.c_str(), 13);
     int nx = (int)position.x - tw/2;
     int ny = (int)position.y + 32;
     DrawRectangle(nx-4, ny-2, tw+8, 17, ColorAlpha(BLACK, 0.6f));
-    DrawText(name.c_str(), nx, ny, 13, nameColor);
+    UiFont::draw(name.c_str(), nx, ny, 13, nameColor);
     if (!title.empty()) {
-        int tw2 = MeasureText(title.c_str(), 10);
-        DrawText(title.c_str(), (int)position.x - tw2/2, ny+14, 10, ColorAlpha(WHITE, 0.6f));
+        int tw2 = UiFont::measure(title.c_str(), 10);
+        UiFont::draw(title.c_str(), (int)position.x - tw2/2, ny+14, 10, ColorAlpha(WHITE, 0.6f));
     }
 }
 
@@ -447,8 +448,8 @@ void NPC::drawInteractPrompt(Vector2 playerPos) const {
     float dist = Vector2Distance(position, playerPos);
     if (dist > interactRadius) return;
     float alpha = 1.0f - (dist / interactRadius) * 0.3f;
-    int tw = MeasureText("[E] Falar", 12);
-    DrawText("[E] Falar", (int)position.x - tw/2, (int)position.y - 65, 12,
+    int tw = UiFont::measure("[E] Falar", 12);
+    UiFont::draw("[E] Falar", (int)position.x - tw/2, (int)position.y - 65, 12,
              ColorAlpha(Color{0, 220, 255, 255}, alpha));
 }
 
@@ -461,7 +462,7 @@ std::vector<std::string> NPC::wrapText(const std::string& text, int maxWidth, in
     std::string word, current;
     while (iss >> word) {
         std::string test = current.empty() ? word : current + " " + word;
-        if (MeasureText(test.c_str(), fontSize) > maxWidth) {
+        if (UiFont::measure(test.c_str(), fontSize) > maxWidth) {
             if (!current.empty()) lines.push_back(current);
             current = word;
         } else {
@@ -496,27 +497,27 @@ void NPC::renderDialogue(int screenW, int screenH) const {
     DrawCircle(panelX + 36, panelY + 24, 12.0f, ColorAlpha(bodyColor, 0.8f));
 
     // Nome
-    DrawText(line.speaker.c_str(), panelX + 72, panelY + 10, 17, line.color);
+    UiFont::draw(line.speaker.c_str(), panelX + 72, panelY + 10, 17, line.color);
     DrawLine(panelX + 68, panelY + 30, panelX + panelW - 10, panelY + 30,
              ColorAlpha(line.color, 0.3f));
 
     // Texto com wrap
     auto wrappedLines = wrapText(line.text, panelW - 90, 14);
     for (int i = 0; i < (int)wrappedLines.size() && i < 4; i++) {
-        DrawText(wrappedLines[i].c_str(), panelX + 72, panelY + 38 + i*20, 14,
+        UiFont::draw(wrappedLines[i].c_str(), panelX + 72, panelY + 38 + i*20, 14,
                  Color{220, 220, 220, 255});
     }
 
     // "E continuar" piscando
     bool blink = (int)(GetTime() * 2) % 2 == 0;
     if (blink) {
-        DrawText("[E] continuar", panelX + panelW - 155, panelY + panelH - 22, 12,
+        UiFont::draw("[E] continuar", panelX + panelW - 155, panelY + panelH - 22, 12,
                  Color{0, 200, 255, 180});
     }
 
     // Progresso
     std::string prog = std::to_string(currentLine + 1) + "/" + std::to_string((int)tree.lines.size());
-    DrawText(prog.c_str(), panelX + 10, panelY + panelH - 20, 11, Color{100, 100, 120, 180});
+    UiFont::draw(prog.c_str(), panelX + 10, panelY + panelH - 20, 11, Color{100, 100, 120, 180});
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -567,7 +568,7 @@ void NPC::renderMerchant() const {
     DrawRectangleV({position.x-6,  position.y-38}, {12, 8},  color);
     DrawRectangleV({position.x-22, position.y-6},  {10, 12}, {140,100,30,255});
     DrawCircleV(  {position.x-17,  position.y-6},  3,        {255,200,0,255});
-    DrawText("$", (int)position.x+8, (int)position.y-30, 14, {255,220,0,255});
+    UiFont::draw("$", (int)position.x+8, (int)position.y-30, 14, {255,220,0,255});
 }
 
 bool NPC::isPlayerNear(Vector2 playerPos) const {
@@ -597,18 +598,18 @@ void NPC::showDialog(int line) const {
                          ColorAlpha(Color{6,10,20,255}, 0.95f));
     DrawRectangleLinesEx({(float)boxX,(float)boxY,(float)boxW,(float)boxH}, 2.0f, color);
 
-    DrawText(name.c_str(), boxX+pad, boxY+10, 18, color);
-    DrawText(TextFormat("%d/%d", idx+1, total),
+    UiFont::draw(name.c_str(), boxX+pad, boxY+10, 18, color);
+    UiFont::draw(TextFormat("%d/%d", idx+1, total),
              boxX+boxW-52, boxY+12, 13, ColorAlpha(WHITE, 0.5f));
     DrawLine(boxX+pad, boxY+34, boxX+boxW-pad, boxY+34, ColorAlpha(color, 0.4f));
 
     for (int i = 0; i < (int)wrapped.size(); ++i)
-        DrawText(wrapped[i].c_str(), boxX+pad, boxY+42 + i*lineH, 16,
+        UiFont::draw(wrapped[i].c_str(), boxX+pad, boxY+42 + i*lineH, 16,
                  ColorAlpha(WHITE, 0.92f));
 
     const char* hint = (idx+1 < total) ? "[E] / clique: continuar      [ESC]: fechar"
                                        : "[E]: recomecar      [ESC]: fechar";
-    DrawText(hint, boxX+pad, boxY+boxH-24, 13, ColorAlpha(Color{0,200,255,255}, 0.85f));
+    UiFont::draw(hint, boxX+pad, boxY+boxH-24, 13, ColorAlpha(Color{0,200,255,255}, 0.85f));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

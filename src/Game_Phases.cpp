@@ -305,8 +305,8 @@ void Game::drawPhaseFade() const {
     const char* obj = owBossPhase
         ? TextFormat("OBJETIVO: %d abates e derrotar o CHEFE", owPhaseGoal)
         : TextFormat("OBJETIVO: %d abates para abrir o portal", owPhaseGoal);
-    int tw = MeasureText(owFadeText.c_str(), 36);
-    int ow2 = MeasureText(obj, 16);
+    int tw = UiFont::measure(owFadeText.c_str(), 36);
+    int ow2 = UiFont::measure(obj, 16);
     int panW = (tw > ow2 ? tw : ow2) + 56;
     int panX = screenWidth/2 - panW/2;
     int panY = screenHeight/2 - 52;
@@ -315,13 +315,13 @@ void Game::drawPhaseFade() const {
     DrawRectangleLinesEx({(float)panX, (float)panY, (float)panW, 104.0f},
                          1.5f, ColorAlpha(Color{0,200,255,255}, 0.4f + a * 0.3f));
     float ta = 0.7f + a * 0.3f;                 // texto nunca fica abaixo de ~70%
-    DrawText(owFadeText.c_str(), screenWidth/2 - tw/2 + 2, panY + 5, 36,
+    UiFont::draw(owFadeText.c_str(), screenWidth/2 - tw/2 + 2, panY + 5, 36,
              ColorAlpha(BLACK, ta));
-    DrawText(owFadeText.c_str(), screenWidth/2 - tw/2, panY + 3, 36,
+    UiFont::draw(owFadeText.c_str(), screenWidth/2 - tw/2, panY + 3, 36,
              ColorAlpha(Color{0,230,255,255}, ta));
-    DrawText(obj, screenWidth/2 - ow2/2 + 1, panY + 82, 16,
+    UiFont::draw(obj, screenWidth/2 - ow2/2 + 1, panY + 82, 16,
              ColorAlpha(BLACK, ta));
-    DrawText(obj, screenWidth/2 - ow2/2, panY + 81, 16,
+    UiFont::draw(obj, screenWidth/2 - ow2/2, panY + 81, 16,
              ColorAlpha(WHITE, ta));
 }
 

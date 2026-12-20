@@ -1,5 +1,7 @@
 #include "Companion.h"
+#include "UiFont.h"
 #include "Enemy.h"
+#include "UiFont.h"
 #include <raylib.h>
 #include <raymath.h>
 #include <cmath>
@@ -380,11 +382,11 @@ void Companion::renderHpBar() const {
 void Companion::renderEmote() const {
     if (g_voxelCapture) return;
     if (emoteTimer <= 0.f || emoteText.empty()) return;
-    int w = MeasureText(emoteText.c_str(), 11);
+    int w = UiFont::measure(emoteText.c_str(), 11);
     int ex = (int)position.x - w/2 - 4;
     int ey = (int)position.y - (int)radius - 44;
     DrawRectangle(ex, ey, w + 8, 16, ColorAlpha(BLACK, 0.7f));
-    DrawText(emoteText.c_str(), ex + 4, ey + 3, 11, {255,255,210,255});
+    UiFont::draw(emoteText.c_str(), ex + 4, ey + 3, 11, {255,255,210,255});
 }
 
 void Companion::renderSkillReady() const {
@@ -402,7 +404,7 @@ void Companion::render() const {
             float pct = deadTimer / deadDuration; int bw = 36;
             DrawRectangle((int)position.x - bw/2, (int)position.y - 28, bw, 5, {50,50,50,200});
             DrawRectangle((int)position.x - bw/2, (int)position.y - 28, (int)(bw*pct), 5, {200,200,0,220});
-            DrawText("CAIDO", (int)position.x - 16, (int)position.y - 40, 10, {255,200,0,200});
+            UiFont::draw("CAIDO", (int)position.x - 16, (int)position.y - 40, 10, {255,200,0,200});
         }
         return;
     }
@@ -434,8 +436,8 @@ void Companion::renderMarcoVeil() const {
     int rfx = px + (facing>=0?8:-8);
     DrawRectangle(rfx-2, py-5, 4, 14, {70,70,70,255}); DrawRectangle(rfx-1, py-3, 2, 18, {50,50,50,255});
     if (!g_voxelCapture) {
-        int nw = MeasureText(name.c_str(),10);
-        DrawText(name.c_str(), px-nw/2, py-(int)radius-28, 10, {100,220,255,230});
+        int nw = UiFont::measure(name.c_str(),10);
+        UiFont::draw(name.c_str(), px-nw/2, py-(int)radius-28, 10, {100,220,255,230});
     }
 }
 
@@ -455,8 +457,8 @@ void Companion::renderSteel() const {
     DrawCircle(px-4,py-20,4,eye); DrawCircle(px+4,py-20,4,eye);
     if (!g_voxelCapture) {
         if (taunting) DrawCircleLines(px, py, radius + 10.0f, ColorAlpha(Color{0,180,255,255}, 0.4f));
-        const char* tag = name.c_str(); int tw=MeasureText(tag,10);
-        DrawText(tag, px-tw/2, py-(int)radius-30, 10, {0,200,255,230});
+        const char* tag = name.c_str(); int tw=UiFont::measure(tag,10);
+        UiFont::draw(tag, px-tw/2, py-(int)radius-30, 10, {0,200,255,230});
     }
 }
 
@@ -474,8 +476,8 @@ void Companion::renderRex() const {
     DrawLine(px-facing*12,py,px-facing*18,py-6,leg);
     if (!g_voxelCapture) {
         if (isRushing) DrawCircleLines(px, py, radius + 4.0f, ColorAlpha(sensor, 0.6f));
-        int nw=MeasureText(name.c_str(),10);
-        DrawText(name.c_str(), px-nw/2, py-(int)radius-24, 10, {0,255,180,220});
+        int nw=UiFont::measure(name.c_str(),10);
+        UiFont::draw(name.c_str(), px-nw/2, py-(int)radius-24, 10, {0,255,180,220});
     }
 }
 
@@ -496,8 +498,8 @@ void Companion::renderGuardian() const {
     DrawRectangleLines(sx-3, py-16, 6, 30, {150,180,220,255});
     if (!g_voxelCapture) {
         if (taunting) DrawCircleLines(px, py, radius + 12.0f, ColorAlpha(Color{0,180,255,255}, 0.45f));
-        int nw=MeasureText(name.c_str(),10);
-        DrawText(name.c_str(), px-nw/2, py-(int)radius-30, 10, {120,200,255,230});
+        int nw=UiFont::measure(name.c_str(),10);
+        UiFont::draw(name.c_str(), px-nw/2, py-(int)radius-30, 10, {120,200,255,230});
     }
 }
 
@@ -515,8 +517,8 @@ void Companion::renderSniper() const {
     DrawRectangle(rfx-2, py-6, facing*22, 3, {40,40,45,255});
     DrawRectangle(rfx + facing*16, py-7, 3, 4, {255,80,60,200}); // scope glint
     if (!g_voxelCapture) {
-        int nw=MeasureText(name.c_str(),10);
-        DrawText(name.c_str(), px-nw/2, py-(int)radius-28, 10, {255,120,100,230});
+        int nw=UiFont::measure(name.c_str(),10);
+        UiFont::draw(name.c_str(), px-nw/2, py-(int)radius-28, 10, {255,120,100,230});
     }
 }
 
@@ -545,7 +547,7 @@ void Companion::renderDrone(Color tint) const {
     // feixe (cura/coleta)
     if (!g_voxelCapture) {
         DrawCircleLines(px, cy, radius + 8.0f + std::sin(walkTimer*3.f)*3.0f, ColorAlpha(tint, 0.35f));
-        int nw=MeasureText(name.c_str(),10);
-        DrawText(name.c_str(), px-nw/2, py-(int)radius-26, 10, ColorAlpha(tint, 0.9f));
+        int nw=UiFont::measure(name.c_str(),10);
+        UiFont::draw(name.c_str(), px-nw/2, py-(int)radius-26, 10, ColorAlpha(tint, 0.9f));
     }
 }
