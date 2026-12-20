@@ -42,6 +42,21 @@ struct Equipment {
         return costs[upgradeLevel];
     }
     bool  canUpgrade()         const { return !isEmpty() && upgradeLevel < 3; }
+    float powerScore()         const {
+        if (isEmpty()) return 0.0f;
+        return getEffectivePrimary()   * 1.0f
+             + getEffectiveSecondary() * 1.2f
+             + bonusDamage             * 1.5f
+             + bonusHealth             * 0.25f
+             + bonusSpeed              * 0.4f
+             + bonusDefense            * 2.5f
+             + bonusCrit               * 180.0f
+             + bonusVampirism          * 220.0f;
+    }
+    int   salvageValue()       const {
+        if (isEmpty()) return 0;
+        return tier * 35 + upgradeLevel * 50 + affixCount * 25;
+    }
 };
 
 namespace EDB {

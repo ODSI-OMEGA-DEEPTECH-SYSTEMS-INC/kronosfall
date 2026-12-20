@@ -794,6 +794,7 @@ void Game::renderWorld3D() {
             // Frustum da camera (matriz de view + cone de 30°): calculado 1x por frame.
             const Matrix camView = MatrixLookAt(camera3D.position, camera3D.target, camera3D.up);
             const float camAspect = (float)screenWidth / (float)screenHeight;
+            m_instMats.clear();
             for (const auto& obj : owDecor.scenery) {
                 float dx = obj.position.x - camera.target.x;
                 float dy = obj.position.y - camera.target.y;
@@ -1556,35 +1557,28 @@ void Game::renderWorld3D() {
                             rlEnableDepthMask();
                             w = R * 2.0f; h = 0.0f;
                         } break;
-                        case 11: { // grama: tufo denso, alturas/tons variados, ancorado no chao
-                            // Antes: 5 laminas iguais, mesma altura, mesma cor, mesmo balanco —
-                            // lia como espetinhos 2D flutuando. Agora o tufo tem base escura
-                            // no chao, 9 laminas com altura/tom/fase proprios.
-                            // COR POR BIOMA: grama verde no inferno era o maior delator de
-                            // "mesmo mundo". Seca em LA/fantasma, queimada no inferno,
-                            // cinza-purpura nas catacumbas, cyan no nexus.
+                        case 11: { // grama GPU-instanced: 3 matrizes por tufo -> 1 unico draw call
                             const ClutterPalette& cp = clutterPaletteFor(tilemap.biomeAtWorld(x, zz));
-                            float gh = 9.0f * sc, gr = 8.0f * sc;   // ~25% da altura do heroi (era 2x!)
+                            float gh = 9.0f * sc, gr = 8.0f * sc;
                             float t  = (float)GetTime();
                             unsigned hsh = (unsigned)(x * 1.3f) * 374761393u ^ (unsigned)(zz * 1.3f) * 668265263u;
-                            // mancha de terra/raiz: cola o tufo no piso (sem ela ele "flutua")
-                            if (!lodFar)
-                                DrawCylinderEx({ x, 0.13f, zz }, { x, 0.16f, zz }, gr*0.95f, gr*0.95f, 9,
+                            if (m_shWorldInst.valid() && m_instMats.size() < 4096) {
+                                int blades = lodFar ? 2 : 4;
+                                for (int bld = 0; bld < blades; ++bld) {
+                                    float u = (float)((hsh >> (bld * 3)) & 31) / 31.0f;
+                                    float a = bld * 1.57f + u * 1.1f;
+                                    float rad = gr * (0.18f + u * 0.55f);
+                                    float ox = cosf(a) * rad, oz = sinf(a) * rad;
+                                    float bh = gh * (0.65f + u * 0.65f);
+                                    float sway = sinf(t * 1.7f + x * 0.05f + bld * 0.8f) * 0.14f;
+                                    Matrix S = MatrixScale(1.1f * sc, bh, 1.1f * sc);
+                                    Matrix R = MatrixRotateZ(sway);
+                                    Matrix T = MatrixTranslate(x + ox, bh * 0.5f, zz + oz);
+                                    m_instMats.push_back(MatrixMultiply(MatrixMultiply(S, R), T));
+                                }
+                            } else if (!lodFar) {
+                                DrawCylinderEx({ x, 0.13f, zz }, { x, 0.16f, zz }, gr * 0.8f, gr * 0.8f, 6,
                                                ColorAlpha(cp.grassDirt, 0.55f));
-                            int blades = lodFar ? 4 : 9;   // LOD: longe nao da pra ver 9 laminas
-                            for (int bld = 0; bld < blades; ++bld) {
-                                float u  = (float)((hsh >> (bld * 2)) & 31) / 31.0f;   // 0..1 estavel
-                                float a  = bld * 0.698f + u * 0.9f;
-                                float rad = gr * (0.18f + u * 0.62f);
-                                float ox = cosf(a) * rad, oz = sinf(a) * rad;
-                                float bh = gh * (0.55f + u * 0.65f);                   // alturas diferentes
-                                float sway = sinf(t * 1.7f + x * 0.05f + bld * 0.8f) * bh * 0.26f;
-                                float k = 0.62f + u * 0.55f;                           // tons diferentes
-                                Color gc = { (unsigned char)(cp.grass.r * k), (unsigned char)(cp.grass.g * k),
-                                             (unsigned char)(cp.grass.b * k), 255 };
-                                DrawCylinderEx({ x+ox, 0.0f, zz+oz },
-                                               { x+ox+sway, bh, zz+oz+sway*0.35f },
-                                               gr*0.085f, gr*0.012f, 3, gc);
                             }
                             w = gr * 2.0f; h = gh;
                         } break;
@@ -2322,7 +2316,40 @@ void Game::renderWorld3D() {
             }
         }
 
+        // GPU-instanced biome grass blades (1 DrawMeshInstanced call total)
+        if (!m_instMats.empty() && m_shWorldInst.valid()) {
+            if (!m_grassMeshReady) {
+                m_grassMesh = GenMeshCube(1.4f, 1.0f, 1.4f);
+                m_grassMeshReady = true;
+            }
+            const ClutterPalette& cp = clutterPaletteFor(currentZone);
+            Material instMat = LoadMaterialDefault();
+            instMat.shader = m_shWorldInst.get();
+            instMat.maps[MATERIAL_MAP_DIFFUSE].color = cp.grass;
+            DrawMeshInstanced(m_grassMesh, instMat, m_instMats.data(), static_cast<int>(m_instMats.size()));
+            instMat.shader = Shader{}; // avoid unloading shared m_shWorldInst
+            UnloadMaterial(instMat);
+        }
+
     EndMode3D();
+
+    // Biome screen-space atmospheric weather (rain streaks / ash embers / mist)
+    if (weatherWetness > 0.25f) {
+        float wt = (float)GetTime();
+        Color rainCol = ColorAlpha(Color{ 185, 220, 255, 255 }, 0.28f * weatherWetness);
+        for (int i = 0; i < 42; ++i) {
+            float rx = fmodf(i * 97.3f + wt * 220.0f, (float)screenWidth);
+            float ry = fmodf(i * 53.7f + wt * 680.0f, (float)screenHeight);
+            DrawLine((int)rx, (int)ry, (int)rx - 5, (int)ry + 18, rainCol);
+        }
+    } else if (currentZone == ZoneID::InfernoZone || currentZone == ZoneID::KronosForge) {
+        float wt = (float)GetTime();
+        for (int i = 0; i < 24; ++i) {
+            float ex = fmodf(i * 113.1f + wt * 35.0f, (float)screenWidth);
+            float ey = screenHeight - fmodf(i * 61.9f + wt * 95.0f, (float)screenHeight);
+            DrawCircle((int)ex, (int)ey, 1.8f, ColorAlpha(Color{ 255, 145, 50, 255 }, 0.45f));
+        }
+    }
 
     // Lighting mask applied before overlays (vignette handled exclusively by grade.fs to avoid double-vignette).
     lightSystem.applyMask();
@@ -2499,13 +2526,15 @@ void Game::renderWorld3D() {
         Vector2 feetS;
         if (!projVisible(n.position, 0.0f, feetS, 100.0f)) continue;
         bool inTopHud = (feetS.y < 126.0f && (feetS.x < 520.0f || feetS.x > screenWidth - 280.0f));
-        if (!inTopHud) {
+        bool inRadarHud = (feetS.y > screenHeight - 215.0f && feetS.x > screenWidth - 225.0f);
+        if (!inTopHud && !inRadarHud) {
             UiFont::draw(n.name.c_str(), (int)feetS.x - UiFont::measure(n.name.c_str(), 14) / 2,
                          (int)feetS.y + 12, 14, WHITE);
         }
 
         Vector2 headS = proj(n.position, 48.0f);
-        bool headInHud = (headS.y < 126.0f && (headS.x < 520.0f || headS.x > screenWidth - 280.0f));
+        bool headInHud = (headS.y < 126.0f && (headS.x < 520.0f || headS.x > screenWidth - 280.0f))
+                      || (headS.y > screenHeight - 215.0f && headS.x > screenWidth - 225.0f);
         if (headInHud) continue;
         if (n.hasQuest) {
             UiFont::draw("!", (int)headS.x - 4, (int)headS.y - 12, 26, GOLD);
@@ -2534,16 +2563,19 @@ void Game::renderWorld3D() {
             DrawText(tierLabel, (int)(barPos.x - tw/2), (int)(barPos.y - 11), 9, tierCol);
         }
 
-        // Nome de Elite Mod
+        // Nome de Elite Mod (0..5)
         if (e.isElite) {
             Color eliteCol;
             switch (e.eliteMod) {
                 case 0:  eliteCol = {255, 60,  0,   255}; break;
                 case 1:  eliteCol = {180, 180, 255, 255}; break;
-                default: eliteCol = {255, 0,   200, 255}; break;
+                case 2:  eliteCol = {255, 0,   200, 255}; break;
+                case 3:  eliteCol = {0,   220, 255, 255}; break;
+                case 4:  eliteCol = {220, 40,  110, 255}; break;
+                default: eliteCol = {190, 90,  255, 255}; break;
             }
-            const char* tag = (e.eliteMod == 0) ? "BERSERK" : (e.eliteMod == 1) ? "BLINDADO" : "VOLATIL";
-            DrawText(tag, (int)(barPos.x - MeasureText(tag, 10)/2), (int)(barPos.y - 21), 10, ColorAlpha(eliteCol, 0.9f));
+            const char* tag = e.eliteModName();
+            UiFont::draw(tag, (int)(barPos.x - UiFont::measure(tag, 10)/2), (int)(barPos.y - 21), 10, ColorAlpha(eliteCol, 0.92f));
         }
     }
 
@@ -2579,8 +2611,15 @@ void Game::renderWorld3D() {
                 hDesc = (n.title.empty() ? std::string("Personagem") : n.title) + "   [E] falar";
             } else if (hovKind == 1) {
                 const auto& ge = groundEquips[hovIdx];
+                const Equipment* cur = (ge.equip.slot == EquipSlot::Weapon) ? &player.equippedWeapon
+                                     : (ge.equip.slot == EquipSlot::Armor)  ? &player.equippedArmor
+                                     : (ge.equip.slot == EquipSlot::Implant)? &player.equippedImplant : nullptr;
+                float diff = cur ? (ge.equip.powerScore() - cur->powerScore()) : ge.equip.powerScore();
+                const char* cmp = (diff > 0.5f) ? Loc::tr("EQUIP_UPGRADE", "UPGRADE")
+                                : (diff < -0.5f) ? Loc::tr("EQUIP_DOWNGRADE", "DOWNGRADE")
+                                                 : Loc::tr("EQUIP_SAME", "IGUAL");
                 hTitle = ge.equip.name;
-                hDesc = ge.equip.description + "   Tier " + std::to_string(ge.equip.tier) + "   [E] equipar";
+                hDesc = ge.equip.description + TextFormat("  [%s %+.0f]  [E]", cmp, diff);
             } else if (hovKind == 2) {
                 const auto& it = items[hovIdx];
                 hTitle = it.name;
@@ -2591,8 +2630,8 @@ void Game::renderWorld3D() {
                 hDesc = "Recurso   x" + std::to_string(nd.amount) + "   [H] minerar (picareta)";
             }
             int padX = 10, padY = 8;
-            int tw = MeasureText(hTitle.c_str(), 16);
-            int dw = MeasureText(hDesc.c_str(), 12);
+            int tw = UiFont::measure(hTitle.c_str(), 16);
+            int dw = UiFont::measure(hDesc.c_str(), 12);
             int boxW = (tw > dw ? tw : dw) + padX * 2;
             int boxH = 46;
             int bx = (int)vm.x + 18, by = (int)vm.y + 12;
@@ -2601,8 +2640,8 @@ void Game::renderWorld3D() {
             if (by < 32) by = 32;
             DrawRectangleRounded({(float)bx,(float)by,(float)boxW,(float)boxH}, 0.12f, 5, ColorAlpha(Color{8,12,22,255}, 0.95f));
             DrawRectangleLinesEx({(float)bx,(float)by,(float)boxW,(float)boxH}, 1.5f, hCol);
-            DrawText(hTitle.c_str(), bx + padX, by + padY, 16, hCol);
-            DrawText(hDesc.c_str(),  bx + padX, by + padY + 21, 12, ColorAlpha(WHITE, 0.82f));
+            UiFont::draw(hTitle.c_str(), bx + padX, by + padY, 16, hCol);
+            UiFont::draw(hDesc.c_str(),  bx + padX, by + padY + 21, 12, ColorAlpha(WHITE, 0.85f));
         }
     }
 

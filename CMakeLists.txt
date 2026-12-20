@@ -41,9 +41,12 @@ add_executable(darknet
     src/Game_Bot.cpp
     src/Game_SkillTree.cpp
     src/Game_Settings.cpp
+    src/Game_WorldMap.cpp
     src/Loc.cpp
     src/UiFont.cpp
     src/WorldEvent.cpp
+    src/EndgameMode.cpp
+    src/CrashLog.cpp
     src/SkillTree.cpp
     src/SpriteExtrude.cpp
     src/Player.cpp
@@ -128,6 +131,8 @@ add_executable(darknet_tests
     src/AudioManager.cpp
     src/Loc.cpp
     src/WorldEvent.cpp
+    src/EndgameMode.cpp
+    src/CrashLog.cpp
     integration/steam/SteamIntegration.cpp
 )
 target_include_directories(darknet_tests PRIVATE src third_party integration/steam)

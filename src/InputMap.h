@@ -37,6 +37,9 @@ enum class Action {
 
     // Mobility / Combat Dash
     Dash,
+
+    // World Map overlay (added after Dash to preserve existing indices)
+    WorldMap,
     
     COUNT
 };
@@ -111,6 +114,7 @@ public:
             case Action::CycleZone:         return "Cycle Zone";
             case Action::InfernoWarp:       return "Inferno Warp";
             case Action::Dash:              return "Dash / Dodge";
+            case Action::WorldMap:          return "Mapa / World Map";
             default:                        return "Unknown";
         }
     }
@@ -172,7 +176,7 @@ public:
             "NavUp", "NavDown", "NavLeft", "NavRight", "NavSelect", "NavCancel",
             "Inventory", "Equipment", "QuestLog", "SkillTree", "Crafting", "Shop",
             "Map", "Pause", "Settings", "RTSSelectModifier",
-            "ToggleBot", "CycleZone", "InfernoWarp", "Dash"
+            "ToggleBot", "CycleZone", "InfernoWarp", "Dash", "WorldMap"
         };
         for (int i = 0; i < (int)Action::COUNT; ++i) {
             const auto& b = bindings[i];
@@ -189,7 +193,7 @@ public:
             "NavUp", "NavDown", "NavLeft", "NavRight", "NavSelect", "NavCancel",
             "Inventory", "Equipment", "QuestLog", "SkillTree", "Crafting", "Shop",
             "Map", "Pause", "Settings", "RTSSelectModifier",
-            "ToggleBot", "CycleZone", "InfernoWarp", "Dash"
+            "ToggleBot", "CycleZone", "InfernoWarp", "Dash", "WorldMap"
         };
         for (int i = 0; i < (int)Action::COUNT; ++i) {
             auto itP = in.find(actionNames[i] + "_primary");
@@ -289,5 +293,8 @@ private:
         // Mobility / Combat Dash
         bind(Action::Dash, KEY_LEFT_CONTROL);
         bind(Action::Dash, KEY_V, true);
+
+        // World Map overlay (default M, unbound alt)
+        bind(Action::WorldMap, KEY_M);
     }
 };

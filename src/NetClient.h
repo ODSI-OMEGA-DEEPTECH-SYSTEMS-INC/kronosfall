@@ -29,8 +29,29 @@ struct NetPeer {
     int         charClass = 0;   // 0..5
     int         facing    = 1;   // -1/1
     bool        moving    = false;
+    bool        downed    = false;
     char        name[24]  = {0};
     float       lastSeen  = 0.0f; // segundos desde o último pacote recebido
+};
+
+struct NetEnemyHp {
+    uint32_t id = 0;
+    float    hp = 0.0f;
+    float    x  = 0.0f;
+    float    y  = 0.0f;
+};
+
+struct NetWorldEventSync {
+    int   type     = 0;
+    float x        = 0.0f;
+    float y        = 0.0f;
+    float progress = 0.0f;
+    bool  done     = false;
+};
+
+struct NetReviveEvent {
+    std::string from;
+    std::string target;
 };
 
 class NetClient {
@@ -48,7 +69,7 @@ public:
     void shutdown();
 
     // Enfileira o estado local. Throttle interno (~10x/s); pode chamar todo frame.
-    void sendState(float x, float y, int charClass, int facing, bool moving);
+    void sendState(float x, float y, int charClass, int facing, bool moving, bool downed = false);
 
     // Main thread: envelhece e expira peers, publica o snapshot lido por peers().
     void poll(float dt);
@@ -66,6 +87,14 @@ public:
     void sendEnemyDeath(uint32_t enemyId);           // envia {"t":"edeath","id":...}
     // Drena os IDs de inimigos abatidos por outros jogadores (evita "fantasmas").
     std::vector<uint32_t> drainEnemyDeaths();
+
+    // ── Co-op sync queues (HP / world events / revive) ─────────────────────────
+    void sendEnemyHp(uint32_t enemyId, float hp, float x, float y);
+    std::vector<NetEnemyHp> drainEnemyHps();
+    void sendWorldEvent(int eventType, float x, float y, float progress, bool done);
+    std::vector<NetWorldEventSync> drainWorldEvents();
+    void sendRevive(const std::string& targetId);
+    std::vector<NetReviveEvent> drainRevives();
 
     // Jogadores remotos vistos nos últimos ~3s (snapshot, só lido na main thread).
     const std::vector<NetPeer>& peers() const { return snapshot_; }
@@ -86,7 +115,10 @@ private:
     std::vector<NetPeer>     snapshot_;       // só main thread (retornado por peers())
     std::deque<std::string>  outQueue_;       // JSONs a enviar (preenchido na main)
     std::deque<std::pair<std::string,std::string>> chatIn_;  // chats recebidos
-    std::deque<uint32_t>     enemyDeathIn_;   // mortes de inimigos recebidas
+    std::deque<uint32_t>          enemyDeathIn_;   // mortes de inimigos recebidas
+    std::deque<NetEnemyHp>        enemyHpIn_;      // HP sync updates
+    std::deque<NetWorldEventSync> worldEventIn_;   // world event sync updates
+    std::deque<NetReviveEvent>    reviveIn_;       // co-op revive signals
 
     std::string myId_;
     char        myName_[24] = {0};

@@ -26,6 +26,8 @@ uniform float fogEnd;
 uniform float rimStrength;
 uniform float specularK;     // specular highlight strength (0 = none)
 uniform float worldPeriod;   // world "size" used to scale the global variation
+uniform float wetness;       // rain wetness factor (0..1, defaults to 0 when unset)
+uniform float contactAO;     // ground contact AO strength (0..1, defaults to 0 when unset)
 
 uniform int  numPointLights;
 uniform vec4 pointLightPos[12]; // xyz = world pos, w = radius
@@ -77,7 +79,18 @@ void main() {
         detail = (cloud - 0.5) * 0.13 + (shaft - 0.5) * 0.05;
     }
 
+    float wet = clamp(wetness, 0.0, 1.0);
+    float aoAmt = clamp(contactAO, 0.0, 1.0);
+
     vec3 lit = base.rgb * (ambientColor + lightColor * lam * 0.95) * (1.0 + detail);
+    if (base.a > 0.999) {
+        // Rain wetness: slightly darken upward-facing opaque surfaces
+        lit *= (1.0 - smoothstep(0.5, 0.95, N.y) * wet * 0.18);
+        // Contact AO: ground vertical/lower geometry near street level
+        if (fragPosW.y >= -0.5 && fragPosW.y < 22.0) {
+            lit *= (1.0 - aoAmt * (1.0 - clamp(fragPosW.y / 22.0, 0.0, 1.0)) * (1.0 - abs(N.y)));
+        }
+    }
 
     // Rim: only on surfaces that already have color (otherwise a projected
     // shadow, which is drawn black, would get a bright outline).
@@ -87,9 +100,9 @@ void main() {
 
     // ── specular: tight highlight on bright opaque surfaces ────────────────
     // Mirrors the sun/moon on opaque material: adds "pop" to metal, sheet
-    // metal and plates.
-    float sp = pow(max(dot(N, H), 0.0), 26.0);
-    if (base.a > 0.999) lit += lightColor * sp * specularK * lumi;
+    // metal and plates; rain wetness sharpens and boosts the highlight.
+    float sp = pow(max(dot(N, H), 0.0), mix(26.0, 52.0, wet));
+    if (base.a > 0.999) lit += lightColor * sp * specularK * (1.0 + wet * 2.2) * lumi;
 
     // ── dynamic point lights (skills, explosions, portals, rare loot) ───────
     int nLights = min(numPointLights, 12);

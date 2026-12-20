@@ -34,6 +34,8 @@
 #include "Loc.h"
 #include "UiFont.h"
 #include "WorldEvent.h"
+#include "EndgameMode.h"
+#include "CrashLog.h"
 #include <vector>
 #include <string>
 #include <raylib.h>
@@ -444,7 +446,19 @@ private:
     int    m_locLightDir = -1, m_locLightCol = -1, m_locAmbCol = -1, m_locCamPos = -1,
            m_locFogCol = -1, m_locFogStart = -1, m_locFogEnd = -1, m_locRim = -1,
            m_locSpecK = -1, m_locWorldPer = -1,
-           m_locNumPtLights = -1, m_locPtLightPos = -1, m_locPtLightCol = -1;
+           m_locNumPtLights = -1, m_locPtLightPos = -1, m_locPtLightCol = -1,
+           m_locWetness = -1, m_locContactAO = -1;
+    GfxShader m_shWorldInst;
+    int    m_instLocLightDir = -1, m_instLocLightCol = -1, m_instLocAmbCol = -1,
+           m_instLocCamPos = -1, m_instLocFogCol = -1, m_instLocFogStart = -1,
+           m_instLocFogEnd = -1, m_instLocRim = -1, m_instLocSpecK = -1,
+           m_instLocWorldPer = -1, m_instLocNumPtLights = -1,
+           m_instLocPtLightPos = -1, m_instLocPtLightCol = -1,
+           m_instLocWetness = -1, m_instLocContactAO = -1;
+    Mesh   m_grassMesh{};
+    bool   m_grassMeshReady = false;
+    std::vector<Matrix> m_instMats;
+    float  weatherWetness = 0.0f;
     void   initWorldShader();
     void   applyWorldShader(Model& m) const;   // liga o shader no material do modelo
     void   applyWorldShader(GfxModel& m) const;
@@ -758,6 +772,18 @@ private:
 
     int     selectedEnding    = 0;
     bool    endingChosen      = false;
+
+    bool    showWorldMap      = false;
+    int     worldMapSelected  = 0;
+    bool    pausedBySteamOverlay = false;
+    EndgameManager endgame;
+    float   netEnemyHpTimer   = 0.0f;
+    float   netWorldEvTimer   = 0.0f;
+
+    void    updateWorldMap();
+    void    drawWorldMap() const;
+    void    startEndgameMode(EndgameType type);
+    int     batchSalvageLowTier();
 
     void    updateSettingsMenu();
     void    drawSettingsMenu() const;

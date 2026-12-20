@@ -161,9 +161,14 @@ void NetClient::shutdown() {
     outQueue_.clear();
     chatIn_.clear();
     enemyDeathIn_.clear();
+    enemyHpIn_.clear();
+    worldEventIn_.clear();
+    reviveIn_.clear();
 }
 
-void NetClient::sendState(float, float, int, int, bool) {}
+void NetClient::sendState(float x, float y, int charClass, int facing, bool moving, bool downed) {
+    (void)x; (void)y; (void)charClass; (void)facing; (void)moving; (void)downed;
+}
 void NetClient::joinParty(const std::string& room) {
     if (room.empty()) return;
     std::lock_guard<std::mutex> lk(mtx_);
@@ -178,6 +183,12 @@ void NetClient::sendChat(const std::string&) {}
 std::vector<std::pair<std::string,std::string>> NetClient::drainChats() { return {}; }
 void NetClient::sendEnemyDeath(uint32_t) {}
 std::vector<uint32_t> NetClient::drainEnemyDeaths() { return {}; }
+void NetClient::sendEnemyHp(uint32_t, float, float, float) {}
+std::vector<NetEnemyHp> NetClient::drainEnemyHps() { return {}; }
+void NetClient::sendWorldEvent(int, float, float, float, bool) {}
+std::vector<NetWorldEventSync> NetClient::drainWorldEvents() { return {}; }
+void NetClient::sendRevive(const std::string&) {}
+std::vector<NetReviveEvent> NetClient::drainRevives() { return {}; }
 void NetClient::poll(float) {}
 void NetClient::netThreadMain() {}
 
@@ -491,9 +502,12 @@ void NetClient::shutdown() {
     outQueue_.clear();
     chatIn_.clear();
     enemyDeathIn_.clear();
+    enemyHpIn_.clear();
+    worldEventIn_.clear();
+    reviveIn_.clear();
 }
 
-void NetClient::sendState(float x, float y, int charClass, int facing, bool moving) {
+void NetClient::sendState(float x, float y, int charClass, int facing, bool moving, bool downed) {
     if (!enabled) return;
     auto now = std::chrono::steady_clock::now();
     float elapsed = std::chrono::duration<float>(now - lastSend_).count();
@@ -510,6 +524,7 @@ void NetClient::sendState(float x, float y, int charClass, int facing, bool movi
         {"c", charClass},
         {"n", myName_}
     };
+    if (downed) j["down"] = true;
 
     std::lock_guard<std::mutex> lk(mtx_);
     if (outQueue_.size() < MAX_OUT_QUEUE) outQueue_.push_back(j.dump());
@@ -560,6 +575,65 @@ std::vector<uint32_t> NetClient::drainEnemyDeaths() {
     std::lock_guard<std::mutex> lk(mtx_);
     std::vector<uint32_t> out(enemyDeathIn_.begin(), enemyDeathIn_.end());
     enemyDeathIn_.clear();
+    return out;
+}
+
+void NetClient::sendEnemyHp(uint32_t enemyId, float hp, float x, float y) {
+    if (!enabled) return;
+    nlohmann::json j = {
+        {"t", "ehp"},
+        {"id", enemyId},
+        {"hp", std::round(hp * 10.0f) / 10.0f},
+        {"x", std::round(x * 10.0f) / 10.0f},
+        {"y", std::round(y * 10.0f) / 10.0f}
+    };
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (outQueue_.size() < MAX_OUT_QUEUE) outQueue_.push_back(j.dump());
+}
+
+std::vector<NetEnemyHp> NetClient::drainEnemyHps() {
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::vector<NetEnemyHp> out(enemyHpIn_.begin(), enemyHpIn_.end());
+    enemyHpIn_.clear();
+    return out;
+}
+
+void NetClient::sendWorldEvent(int eventType, float x, float y, float progress, bool done) {
+    if (!enabled) return;
+    nlohmann::json j = {
+        {"t", "wevent"},
+        {"type", eventType},
+        {"x", std::round(x * 10.0f) / 10.0f},
+        {"y", std::round(y * 10.0f) / 10.0f},
+        {"progress", std::round(progress * 100.0f) / 100.0f},
+        {"done", done}
+    };
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (outQueue_.size() < MAX_OUT_QUEUE) outQueue_.push_back(j.dump());
+}
+
+std::vector<NetWorldEventSync> NetClient::drainWorldEvents() {
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::vector<NetWorldEventSync> out(worldEventIn_.begin(), worldEventIn_.end());
+    worldEventIn_.clear();
+    return out;
+}
+
+void NetClient::sendRevive(const std::string& targetId) {
+    if (!enabled || targetId.empty()) return;
+    nlohmann::json j = {
+        {"t", "revive"},
+        {"from", myId_},
+        {"target", targetId}
+    };
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (outQueue_.size() < MAX_OUT_QUEUE) outQueue_.push_back(j.dump());
+}
+
+std::vector<NetReviveEvent> NetClient::drainRevives() {
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::vector<NetReviveEvent> out(reviveIn_.begin(), reviveIn_.end());
+    reviveIn_.clear();
     return out;
 }
 
@@ -792,6 +866,9 @@ void NetClient::netThreadMain() {
                             jsonNumber(j, "c", cd);
                             jsonString(j, "a", a);
                             jsonString(j, "n", nm);
+                            bool down = false;
+                            auto dit = j.find("down");
+                            if (dit != j.end() && dit->is_boolean()) down = dit->get<bool>();
                             if (pid != myId) {
                                 std::lock_guard<std::mutex> lk(mtx_);
                                 NetPeer* peer = nullptr;
@@ -808,6 +885,7 @@ void NetClient::netThreadMain() {
                                 peer->charClass = (int)cd;
                                 peer->moving = (a != "i" && !a.empty());
                                 peer->facing = (a == "wl") ? -1 : 1;
+                                peer->downed = down;
                                 std::strncpy(peer->name, nm.c_str(), sizeof(peer->name) - 1);
                                 peer->name[sizeof(peer->name) - 1] = 0;
                                 peer->lastSeen = 0.0f;
@@ -826,6 +904,39 @@ void NetClient::netThreadMain() {
                                 std::lock_guard<std::mutex> lk(mtx_);
                                 enemyDeathIn_.push_back((uint32_t)idd);
                                 if (enemyDeathIn_.size() > 256) enemyDeathIn_.pop_front();
+                            }
+                        } else if (tt == "ehp") {
+                            double idd = 0, hpd = 0, xd = 0, yd = 0;
+                            if (jsonNumber(j, "id", idd) && jsonNumber(j, "hp", hpd)) {
+                                jsonNumber(j, "x", xd);
+                                jsonNumber(j, "y", yd);
+                                std::lock_guard<std::mutex> lk(mtx_);
+                                enemyHpIn_.push_back(NetEnemyHp{ (uint32_t)idd, (float)hpd, (float)xd, (float)yd });
+                                if (enemyHpIn_.size() > 256) enemyHpIn_.pop_front();
+                            }
+                        } else if (tt == "wevent") {
+                            double typed = 0, xd = 0, yd = 0, progd = 0;
+                            if (jsonNumber(j, "type", typed)) {
+                                jsonNumber(j, "x", xd);
+                                jsonNumber(j, "y", yd);
+                                jsonNumber(j, "progress", progd);
+                                bool done = false;
+                                auto doneIt = j.find("done");
+                                if (doneIt != j.end() && doneIt->is_boolean()) done = doneIt->get<bool>();
+                                std::lock_guard<std::mutex> lk(mtx_);
+                                worldEventIn_.push_back(NetWorldEventSync{
+                                    (int)typed, (float)xd, (float)yd, (float)progd, done
+                                });
+                                if (worldEventIn_.size() > 64) worldEventIn_.pop_front();
+                            }
+                        } else if (tt == "revive") {
+                            std::string fromId, targetId;
+                            if (jsonIdString(j, "from", fromId) && jsonIdString(j, "target", targetId)) {
+                                if (fromId != myId) {
+                                    std::lock_guard<std::mutex> lk(mtx_);
+                                    reviveIn_.push_back(NetReviveEvent{ fromId, targetId });
+                                    if (reviveIn_.size() > 32) reviveIn_.pop_front();
+                                }
                             }
                         }
                     }

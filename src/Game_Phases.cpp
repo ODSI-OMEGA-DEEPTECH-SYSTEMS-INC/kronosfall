@@ -1,6 +1,7 @@
 // Game_Phases.cpp — fases do mundo aberto: tabela de fases, portal e transicao de zona.
 // Extraido de Game.cpp. Mesma classe Game.
 #include "Game.h"
+#include "../integration/steam/SteamIntegration.h"
 #include "SpriteGen.h"
 #include "SpriteExtrude.h"
 #include <raylib.h>
@@ -262,6 +263,8 @@ void Game::advanceOpenWorldPhase() {
     buildOpenWorldScenery();
     setupZoneNPCs(dest);
     audio.setZone(dest);
+    CrashLog::setContext(getZoneInfo(dest).name.c_str(), owPhase, worldSeed);
+    SteamIntegration::setRichPresence("status", TextFormat("Fase %d — %s", owPhase + 1, getZoneInfo(dest).name.c_str()));
     spawnInterval = getZoneInfo(dest).spawnInterval / getDifficulty().spawnRateMult;
 
     player.position = safeZoneCenter;

@@ -160,9 +160,9 @@ void Game::drawPremiumStore() const {
 
     if (!premiumView) {
         const char* hint = "[P]  LOJA PREMIUM (Gems)";
-        int w = MeasureText(hint, 16);
+        int w = UiFont::measure(hint, 16);
         DrawRectangle(screenWidth/2 - w/2 - 10, 34, w + 20, 24, ColorAlpha(BLACK, 0.7f));
-        DrawText(hint, screenWidth/2 - w/2, 38, 16, Color{225,120,255,255});
+        UiFont::draw(hint, screenWidth/2 - w/2, 38, 16, Color{225,120,255,255});
         return;
     }
 
@@ -173,13 +173,13 @@ void Game::drawPremiumStore() const {
     DrawRectangle(0, 0, screenWidth, screenHeight, ColorAlpha(BLACK, 0.55f));
     DrawPanel(px, py, pw, ph, C_mag, 0.95f);
 
-    DrawText("LOJA PREMIUM", px + 18, py + 14, 24, C_mag);
+    UiFont::draw("LOJA PREMIUM", px + 18, py + 14, 24, C_mag);
     const char* gemsTxt = TextFormat("GEMS: %d", store.gems());
-    DrawText(gemsTxt, px + pw - MeasureText(gemsTxt, 18) - 18, py + 18, 18, C_mag);
+    UiFont::draw(gemsTxt, px + pw - UiFont::measure(gemsTxt, 18) - 18, py + 18, 18, C_mag);
     if (store.xpBoostActive()) {
-        DrawText("XP BOOST ATIVO", px + pw - 140, py + 42, 11, Color{0,255,140,255});
+        UiFont::draw("XP BOOST ATIVO", px + pw - 140, py + 42, 11, Color{0,255,140,255});
     }
-    DrawText(store.loggedIn() ? "[P] voltar  [SETAS] escolher  [ENTER] comprar  [1-4] comprar gems"
+    UiFont::draw(store.loggedIn() ? "[P] voltar  [SETAS] escolher  [ENTER] comprar  [1-4] comprar gems"
                               : "Conectando ao servidor da loja...",
              px + 18, py + 46, 11, ColorAlpha(WHITE, 0.6f));
 
@@ -189,25 +189,25 @@ void Game::drawPremiumStore() const {
         bool sel   = (i == premiumSel);
         bool owned = store.ownsItem(items[i].id);
         if (sel) DrawRectangle(px + 12, y - 2, pw - 24, 26, ColorAlpha(C_mag, 0.18f));
-        DrawText(items[i].name.c_str(), px + 20, y, 16,
+        UiFont::draw(items[i].name.c_str(), px + 20, y, 16,
                  owned ? ColorAlpha(WHITE, 0.4f) : WHITE);
         const char* tag = owned ? "ADQUIRIDO" : TextFormat("%d gems", items[i].gems);
-        DrawText(tag, px + pw - MeasureText(tag, 14) - 20, y + 1, 14,
+        UiFont::draw(tag, px + pw - UiFont::measure(tag, 14) - 20, y + 1, 14,
                  owned ? C_cyan : C_mag);
         y += 28;
     }
 
     y += 10;
-    DrawText("COMPRAR GEMS (pagamento seguro - Stripe):", px + 18, y, 13, C_cyan);
+    UiFont::draw("COMPRAR GEMS (pagamento seguro - Stripe):", px + 18, y, 13, C_cyan);
     y += 22;
     auto packs = store.packs();
     for (int i = 0; i < (int)packs.size() && i < 4; ++i) {
-        DrawText(TextFormat("[%d] %d gems  -  R$ %.2f", i + 1, packs[i].gems, packs[i].priceBRL),
+        UiFont::draw(TextFormat("[%d] %d gems  -  R$ %.2f", i + 1, packs[i].gems, packs[i].priceBRL),
                  px + 24, y, 14, ColorAlpha(WHITE, 0.9f));
         y += 22;
     }
 
     std::string msg = store.lastMessage();
     if (!msg.empty())
-        DrawText(msg.c_str(), px + 18, py + ph - 26, 12, C_cyan);
+        UiFont::draw(msg.c_str(), px + 18, py + ph - 26, 12, C_cyan);
 }

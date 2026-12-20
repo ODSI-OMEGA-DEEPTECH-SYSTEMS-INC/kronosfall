@@ -403,30 +403,50 @@ int Enemy::combatRole() const {
     }
 }
 
-// ── Sistema épico de bosses: 3 fases + padrões de ataque telegrafados ──────────
+// ── Boss 3-phase transitions + telegraphed attack patterns ───────────────────
 void Enemy::checkBossPhases() {
-    int tgt = (health < maxHealth * 0.33f) ? 3 :
-              (health < maxHealth * 0.66f) ? 2 : 1;
-    if (tgt > bossPhase) {
-        bossPhase       = tgt;
-        phaseFlash      = 1.0f;          // flash dramático
-        bossInvuln      = true;
-        bossInvulnTimer = 0.8f;          // breve invulnerabilidade na virada
-        evolveFlash     = 0.8f;
-        // Escalada de poder por fase
-        speed       *= 1.16f;
-        damage      *= 1.22f;
-        shootDamage *= 1.18f;
-        shootRate    = std::max(0.25f, shootRate * 0.72f);
-        bossAtkTimer = 0.6f;             // parte pro ataque logo após a virada
-        // recuo/empurrão visual já tratado pelo flash; mantém genericPhase2 sync
-        if (bossPhase >= 2) genericPhase2 = true;
+    if (!isBoss() || maxHealth <= 0.0f) return;
+
+    if (bossPhase < 2 && health <= maxHealth * 0.70f) {
+        bossPhase          = 2;
+        bossInvuln         = true;
+        bossInvulnTimer    = 0.8f;
+        phaseFlash         = 1.0f;
+        evolveFlash        = 0.8f;
+        justPhaseChanged   = true;
+        lastPhaseAnnounced = 2;
+        speed             *= 1.16f;
+        damage            *= 1.22f;
+        shootDamage       *= 1.18f;
+        shootRate          = std::max(0.25f, shootRate * 0.85f);
+        bossAtkTimer       = 0.4f;
+        genericPhase2      = true;
+        if (type == EnemyType::ZombieLord) {
+            bodyColor = {80, 20, 80, 255};
+        }
+    }
+    if (bossPhase < 3 && health <= maxHealth * 0.35f) {
+        bossPhase          = 3;
+        bossInvuln         = true;
+        bossInvulnTimer    = 0.8f;
+        phaseFlash         = 1.0f;
+        evolveFlash        = 0.8f;
+        justPhaseChanged   = true;
+        lastPhaseAnnounced = 3;
+        speed             *= 1.16f;
+        damage            *= 1.22f;
+        shootDamage       *= 1.18f;
+        shootRate          = std::max(0.25f, shootRate * 0.82f);
+        bossAtkTimer       = 0.2f;
+        genericPhase2      = true;
+        if (type == EnemyType::ZombieLord) {
+            regenRate = std::max(regenRate, 8.0f);
+        }
     }
 }
 
 void Enemy::updateBossPatterns(float dt, Vector2 norm) {
-    if (bossInvulnTimer > 0.0f) { bossInvulnTimer -= dt; if (bossInvulnTimer <= 0.0f) bossInvuln = false; }
-    if (phaseFlash > 0.0f) phaseFlash -= dt;
+    // bossInvulnTimer and phaseFlash are decremented once per frame in Enemy::update().
 
     // Executando um padrão (sequência de tiros)?
     if (burstShots > 0) {
@@ -551,6 +571,42 @@ void Enemy::update(float dt, Vector2 target) {
         shieldHp = std::min(shieldMax, shieldHp + shieldMax * 0.10f * dt);
     if (isElite) elitePulse += dt * 4.0f;
 
+    // Boss phase-transition timer & flash (decremented once per frame for all bosses)
+    if (bossInvulnTimer > 0.0f) {
+        bossInvulnTimer = std::max(0.0f, bossInvulnTimer - dt);
+        if (bossInvulnTimer <= 0.0f) bossInvuln = false;
+    }
+    if (phaseFlash > 0.0f) {
+        phaseFlash = std::max(0.0f, phaseFlash - dt);
+    }
+
+    // Unified 3-phase boss transitions (70% -> P2, 35% -> P3)
+    if (isBoss() && !isDead() && maxHealth > 0.0f) {
+        checkBossPhases();
+    }
+
+    // Teleporter elite: blink to a flanking position ~110px from the player
+    if (isElite && eliteMod == 5 && !isDead()) {
+        eliteTeleportCD -= dt;
+        if (eliteTeleportCD <= 0.0f) {
+            float dx = position.x - target.x;
+            float dy = position.y - target.y;
+            float dist = std::sqrt(dx * dx + dy * dy);
+            if (dist >= 140.0f && dist <= 560.0f) {
+                float baseAng = std::atan2(dy, dx);
+                float flank   = (GetRandomValue(0, 1) == 0 ? 1.0f : -1.0f) * 0.5f;
+                float newAng  = baseAng + 3.14159265f + flank;
+                position.x = target.x + std::cos(newAng) * 110.0f;
+                position.y = target.y + std::sin(newAng) * 110.0f;
+                eliteTeleportCD = 4.5f;
+                justTeleported  = true;
+                telegraphTimer  = 0.25f;
+            } else {
+                eliteTeleportCD = 0.0f;
+            }
+        }
+    }
+
     // ── Auto-evolução por tempo de vida ──────────────────────────────────────
     aliveTimer += dt;
     if (evolveFlash > 0.0f) evolveFlash -= dt;
@@ -658,7 +714,6 @@ void Enemy::update(float dt, Vector2 target) {
             break;
         case EnemyType::OmegaBoss: {
             walkAnimTimer += dt * 2.0f;
-            checkBossPhases();                       // 3 fases épicas
             Vector2 dir = {target.x-position.x, target.y-position.y};
             float dist = std::sqrt(dir.x*dir.x+dir.y*dir.y);
             Vector2 ndir = (dist > 0.001f) ? Vector2{dir.x/dist, dir.y/dist} : Vector2{1,0};
@@ -675,9 +730,8 @@ void Enemy::update(float dt, Vector2 target) {
         default: {
             int role = combatRole();
 
-            // ── Bosses: sistema épico de 3 fases (Boss + bosses de facção) ───
+            // ── Bosses: padrões épicos de 3 fases (fases já atualizadas em update()) ──
             bool bossLike = (type == EnemyType::Boss) || (role == 4);
-            if (bossLike) checkBossPhases();
 
             Vector2 dir = {target.x - position.x, target.y - position.y};
             float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
@@ -962,12 +1016,31 @@ void Enemy::makeElite(int mod) {
             shieldMax = maxHealth * 0.45f;
             shieldHp  = shieldMax;
             break;
-        case 4: // KronosRapid — fast, self-repairing
+        case 4: // Vampiric — fast, self-repairing
             speed  *= 1.35f;
             damage *= 1.3f;
             health *= 1.5f; maxHealth = health;
             regenRate = maxHealth * 0.02f;
             break;
+        case 5: // Teleporter — blinks near player on cooldown
+            speed  *= 1.2f;
+            damage *= 1.35f;
+            health *= 1.6f; maxHealth = health;
+            eliteTeleportCD = 4.5f;
+            break;
+    }
+}
+
+const char* Enemy::eliteModName() const {
+    if (!isElite) return "";
+    switch (eliteMod) {
+        case 0: return "BERSERK";
+        case 1: return "BLINDADO";
+        case 2: return "VOLATIL";
+        case 3: return "ESCUDO";
+        case 4: return "VAMPIRICO";
+        case 5: return "TELEPORTE";
+        default: return "";
     }
 }
 
@@ -988,8 +1061,11 @@ void Enemy::applyKnockback(Vector2 dir, float force) {
 }
 
 void Enemy::takeDamage(float amount) {
-    // Boss invulnerável durante a breve transição de fase (drama)
-    if (bossInvuln) { hitFlashTimer = 0.08f; return; }
+    // Brief phase-transition shield: scale damage to 15% (85% DR) without soft-locking.
+    if (bossInvulnTimer > 0.0f) {
+        amount *= 0.15f;
+        hitFlashTimer = 0.08f;
+    }
     // Escudo Shielded absorve 75% de cada golpe ate esvaziar; recarrega no update.
     if (shieldHp > 0.0f) {
         float absorbed = std::min(shieldHp, amount * 0.75f);
@@ -1190,12 +1266,7 @@ void Enemy::renderAlienBoss() const {
 
 void Enemy::updateAlienBoss(float dt, Vector2 target) {
     walkAnimTimer += dt * 3.0f;
-    if (bossPhase == 1 && health < maxHealth * 0.45f) {
-        bossPhase = 2;
-        speed    *= 1.4f;
-        damage   *= 1.3f;
-        shootRate = shootRate * 0.7f;
-    }
+    // Phase transitions handled centrally by checkBossPhases() in Enemy::update().
     Vector2 dir = {target.x - position.x, target.y - position.y};
     float dist = std::sqrt(dir.x*dir.x + dir.y*dir.y);
     if (dist > 0.001f) { dir.x /= dist; dir.y /= dist; }
@@ -1376,17 +1447,7 @@ void Enemy::updateZombieLord(float dt, Vector2 target) {
         position.y += dir.y * speed * dt;
     }
 
-    // Phase 2 at 50% HP
-    if (bossPhase == 1 && health < maxHealth * 0.50f) {
-        bossPhase   = 2;
-        speed      *= 1.3f;
-        bodyColor   = {80, 20, 80, 255};
-    }
-    // Phase 3 at 25% HP — regen
-    if (bossPhase < 3 && health < maxHealth * 0.25f) {
-        bossPhase = 3;
-        regenRate = 8.0f;
-    }
+    // Phase transitions (color shift / regen) handled centrally by checkBossPhases().
 
     // Summon wave every 15s
     phaseTimer += dt;
@@ -1414,11 +1475,7 @@ void Enemy::updatePoltergeistBoss(float dt, Vector2 target) {
     if (dist > 0.001f) { dir.x /= dist; dir.y /= dist; }
     facing = (dir.x >= 0) ? 1 : -1;
 
-    // Phase 2 at 40% HP — semi-permanent invisibility
-    if (bossPhase == 1 && health < maxHealth * 0.40f) {
-        bossPhase = 2;
-        speed    *= 1.25f;
-    }
+    // Phase transitions handled centrally by checkBossPhases() in Enemy::update().
 
     // Teleport every 4s
     invisTimer -= dt;

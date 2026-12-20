@@ -1,6 +1,7 @@
 #include "SaveManager.h"
 #include "CraftingSystem.h"
 #include "SkillTree.h"
+#include "../integration/steam/SteamIntegration.h"
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -405,7 +406,10 @@ void SaveManager::save(const Player& player, const std::vector<Quest>& quests, Z
     fileBuf << "checksum " << chkBuf << "\n";
     fileBuf << payload;
 
-    atomicWriteBinary(path, fileBuf.str());
+    std::string finalData = fileBuf.str();
+    if (atomicWriteBinary(path, finalData)) {
+        SteamIntegration::cloudWrite("kronosfall_slot" + std::to_string(slot) + ".sav", finalData);
+    }
 }
 
 // ─── Load ────────────────────────────────────────────────────────────────────
@@ -419,14 +423,24 @@ bool SaveManager::load(Player& player, std::vector<Quest>& quests, ZoneID& zone,
     std::string path = slotPath(slot);
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f && slot == 0) f = std::fopen(saveFile, "rb");
-    if (!f) return false;
-
     std::string raw;
-    char chunk[4096];
-    size_t nread;
-    while ((nread = std::fread(chunk, 1, sizeof(chunk), f)) > 0)
-        raw.append(chunk, nread);
-    std::fclose(f);
+    if (!f) {
+        std::string cloudData;
+        if (SteamIntegration::cloudRead("kronosfall_slot" + std::to_string(slot) + ".sav", cloudData)
+            && !cloudData.empty()) {
+            ensureSavesDir();
+            atomicWriteBinary(path, cloudData);
+            raw = std::move(cloudData);
+        } else {
+            return false;
+        }
+    } else {
+        char chunk[4096];
+        size_t nread;
+        while ((nread = std::fread(chunk, 1, sizeof(chunk), f)) > 0)
+            raw.append(chunk, nread);
+        std::fclose(f);
+    }
 
     // Normalize CRLF -> LF so checksum matches across Windows/Linux saves.
     raw = stripCR(raw);

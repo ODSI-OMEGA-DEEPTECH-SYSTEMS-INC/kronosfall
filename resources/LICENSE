@@ -6,3 +6,10 @@ See the repository root file `LICENSE-CONTENT.md` for the full terms.
 
 NOTE: The source code of the game is MIT-licensed (see `LICENSE` in the root).
 This license applies to the asset files only.
+
+Third-Party Font Attribution:
+- `resources/fonts/kronos.ttf` is DejaVu Sans (`DejaVuSans.ttf`, bundled unmodified).
+  Fonts are (c) Bitstream, Inc. (Bitstream Vera Fonts License, 2003).
+  DejaVu changes are in the public domain. Glyphs imported from Arev fonts are
+  (c) Tavmjong Bah. Redistribution requires retaining the Bitstream Vera and
+  DejaVu copyright/permission notices.

@@ -15,7 +15,7 @@ void Game::update(float dt) {
     if (gameWon) {
         victoryTimer += dt;
         particles.update(dt);
-        audio.updateMusic();
+        audio.updateMusic(dt);
         if (playerSpeechTimer > 0.0f) playerSpeechTimer -= dt;
         // Bot: registra a vitoria UMA vez e encerra o teste
         if (botController.active && !victoryReported) {
@@ -47,7 +47,7 @@ void Game::update(float dt) {
     // Hack Tree — painel aberto pela tecla X pausa a simulacao
     if (showSkillTree) {
         updateSkillTreePanel();
-        audio.updateMusic();
+        audio.updateMusic(dt);
         return;
     }
 
@@ -55,7 +55,7 @@ void Game::update(float dt) {
     if (showLevelUpScreen || showEvolutionScreen) {
         levelUpAnimTimer += dt;
         if (playerSpeechTimer > 0.0f) playerSpeechTimer -= dt;
-        audio.updateMusic();
+        audio.updateMusic(dt);
         if (input.isPressedOnce(Action::NavCancel)) {
             showLevelUpScreen = false; showEvolutionScreen = false;
             return;
@@ -251,6 +251,13 @@ void Game::update(float dt) {
         }
     }
 
+    // World Map ([M]) pauses gameplay interaction cleanly while open
+    if (showWorldMap) {
+        updateWorldMap();
+        audio.updateMusic(dt);
+        return;
+    }
+
     // Open-World dynamic events (Hack Terminal, Kronos Convoy, Elite Bounty)
     if (openWorldMode) {
         int evCredits = 0, evXP = 0;
@@ -290,6 +297,49 @@ void Game::update(float dt) {
         if (evDrop) {
             items.push_back(Item::createEliteDrop(evDropPos));
             particles.spawnLevelUp(evDropPos);
+        }
+    }
+
+    // Dynamic biome weather wetness (feeds world.fs wet asphalt + specular reflection)
+    {
+        float targetWet = 0.0f;
+        if (currentZone == ZoneID::GhostCity) targetWet = 0.85f;
+        else if (currentZone == ZoneID::LARuins) targetWet = (std::sin((float)GetTime() * 0.06f) > 0.25f) ? 0.65f : 0.15f;
+        weatherWetness += (targetWet - weatherWetness) * std::min(1.0f, dt * 0.45f);
+    }
+
+    // Endgame Arena / Boss Rush / Daily Seed wave director
+    if (endgame.isActive()) {
+        int outSpawn = 0;
+        bool outBoss = false;
+        if (endgame.update(dt, static_cast<int>(enemies.size()), outSpawn, outBoss)) {
+            const float spawnR = 340.0f;
+            for (int k = 0; k < outSpawn; ++k) {
+                float ang = (6.2831853f * k) / std::max(1, outSpawn);
+                Vector2 sp = { player.position.x + std::cos(ang) * spawnR,
+                               player.position.y + std::sin(ang) * spawnR };
+                clampInsideOpenWorldBounds(sp, 120.0f);
+                EnemyType et = (k % 3 == 0) ? EnemyType::Tank : (k % 2 == 0) ? EnemyType::Shooter : EnemyType::Scout;
+                enemies.emplace_back(sp, et);
+                Enemy& e = enemies.back();
+                applyEnemyScaling(e);
+                float wm = 1.0f + endgame.currentWave() * 0.12f;
+                e.maxHealth *= wm; e.health = e.maxHealth;
+                if (endgame.currentWave() >= 2 && (k % 4 == 0)) e.makeElite(k % 6);
+            }
+            if (outBoss) {
+                Vector2 bsp = { player.position.x + spawnR, player.position.y };
+                clampInsideOpenWorldBounds(bsp, 140.0f);
+                EnemyType bt = (endgame.currentWave() % 2 == 0) ? EnemyType::AlienBoss : EnemyType::Boss;
+                enemies.emplace_back(bsp, bt);
+                Enemy& b = enemies.back();
+                applyEnemyScaling(b);
+                float wm = 1.0f + endgame.currentWave() * 0.18f;
+                b.maxHealth *= wm; b.health = b.maxHealth;
+                audio.playBossRoar();
+            }
+            showStoryBanner(TextFormat("%s %d", Loc::tr("ARENA_WAVE", "ONDA"), endgame.currentWave()),
+                            endgame.activeMutatorName().c_str(), 2.8f);
         }
     }
 
@@ -645,8 +695,54 @@ void Game::update(float dt) {
     if (netActive) {
         float vm = std::sqrt(player.velocity.x*player.velocity.x + player.velocity.y*player.velocity.y);
         net.sendState(player.position.x, player.position.y,
-                      (int)player.charClass, player.facing, vm > 12.0f);
+                      (int)player.charClass, player.facing, vm > 12.0f, player.health <= 0.0f);
         net.poll(dt);
+
+        // Co-op world event & boss HP sync
+        netEnemyHpTimer += dt;
+        if (netEnemyHpTimer >= 0.45f) {
+            netEnemyHpTimer = 0.0f;
+            for (const auto& e : enemies) {
+                if (e.isDead() || (!e.isBoss() && !e.isElite)) continue;
+                int16_t sx = (int16_t)std::clamp((int)std::floor(e.position.x / 10.0f), -32768, 32767);
+                int16_t sy = (int16_t)std::clamp((int)std::floor(e.position.y / 10.0f), -32768, 32767);
+                uint32_t cid = ((uint32_t)(uint16_t)sx << 16) | (uint32_t)(uint16_t)sy;
+                net.sendEnemyHp(cid, e.health, e.position.x, e.position.y);
+                break; // one high-priority target per tick
+            }
+        }
+        netWorldEvTimer += dt;
+        if (netWorldEvTimer >= 1.5f && worldEvents.current.active) {
+            netWorldEvTimer = 0.0f;
+            net.sendWorldEvent((int)worldEvents.current.type, worldEvents.current.position.x,
+                               worldEvents.current.position.y, worldEvents.current.progress,
+                               worldEvents.current.completed);
+        }
+        for (const auto& ehp : net.drainEnemyHps()) {
+            for (auto& e : enemies) {
+                if (e.isDead() || (!e.isBoss() && !e.isElite)) continue;
+                if (Vector2Distance(e.position, { ehp.x, ehp.y }) < 110.0f && ehp.hp < e.health) {
+                    e.health = std::max(0.0f, ehp.hp);
+                    break;
+                }
+            }
+        }
+        for (const auto& ev : net.drainWorldEvents()) {
+            if (!worldEvents.current.active && !ev.done) {
+                worldEvents.spawnEvent((WorldEventType)std::clamp(ev.type, 0, 2), { ev.x, ev.y }, owPhase);
+            } else if (worldEvents.current.active && ev.progress > worldEvents.current.progress) {
+                worldEvents.current.progress = ev.progress;
+                if (ev.done) worldEvents.current.completed = true;
+            }
+        }
+        for (const auto& rv : net.drainRevives()) {
+            if (rv.target == myNetId && player.health < player.maxHealth * 0.5f) {
+                player.health = player.maxHealth * 0.6f;
+                audio.playHeal();
+                particles.spawnLevelUp(player.position);
+                triggerPlayerSpeech(Loc::tr("COOP_REVIVE", "REVIVIDO POR ALIADO!"), 2.5f);
+            }
+        }
 
         // Process incoming enemy deaths from network
         auto netDeaths = net.drainEnemyDeaths();
@@ -795,6 +891,21 @@ void Game::update(float dt) {
             }
         }
 
+        // Boss 3-phase transitions & Teleporter elite VFX
+        if (enemy.justPhaseChanged) {
+            enemy.justPhaseChanged = false;
+            audio.playBossPhase();
+            triggerShake(8.0f, 0.35f);
+            particles.spawnExplosion(enemy.position, Color{255, 90, 220, 255}, 32);
+            const char* pKey = (enemy.bossPhase >= 3) ? "BOSS_PHASE3" : "BOSS_PHASE2";
+            const char* pDef = (enemy.bossPhase >= 3) ? "BOSS FASE 3 - FURIA TOTAL!" : "BOSS FASE 2!";
+            showStoryBanner(Loc::tr(pKey, pDef), enemy.eliteModName(), 2.8f);
+        }
+        if (enemy.justTeleported) {
+            enemy.justTeleported = false;
+            particles.spawnExplosion(enemy.position, Color{190, 80, 255, 255}, 14);
+        }
+
         // Contact damage
         if (!player.isShielded()) {
             float dmg = enemy.attackIfReady(dt, player.position);
@@ -802,9 +913,11 @@ void Game::update(float dt) {
                 player.takeDamage(dmg);
                 audio.playPlayerHurt();
                 noteHurtDir(enemy.position);
-                // Mutador LUA DE SANGUE: o inimigo se cura ao te atingir
+                // Mutador LUA DE SANGUE ou elite VAMPIRICO: inimigo se cura ao atingir
                 if (mutatorBloodMoon())
                     enemy.health = std::min(enemy.maxHealth, enemy.health + dmg * 0.5f);
+                if (enemy.isElite && enemy.eliteMod == 4)
+                    enemy.health = std::min(enemy.maxHealth, enemy.health + dmg * 0.20f);
                 hitFlashTimer = 0.25f;
                 if (enemy.isElite || enemy.isBoss())
                     eliteFlashTimer = std::max(eliteFlashTimer, 0.35f);
@@ -1082,6 +1195,22 @@ void Game::update(float dt) {
             botController.addLog("MORTE EM COMBATE");
         }
         achievements.onDeathCount(totalDeaths);
+        if (endgame.isActive()) {
+            LeaderboardEntry entry;
+            entry.date = EndgameManager::todayUtcDate();
+            entry.seed = endgame.seed;
+            entry.mode = (int)endgame.type;
+            entry.wave = endgame.currentWave();
+            entry.kills = endgame.kills;
+            entry.score = endgame.computeScore();
+            entry.charClass = (int)player.charClass;
+            EndgameManager::recordLeaderboardRun("saves/leaderboard.txt", entry);
+            showStoryBanner(Loc::tr("LEADERBOARD", "FIM DA ARENA"),
+                            TextFormat("%s %d  |  %s %d",
+                                Loc::tr("ARENA_WAVE", "ONDA"), entry.wave,
+                                Loc::tr("ARENA_SCORE", "SCORE"), entry.score), 4.0f);
+            endgame.stop();
+        }
         enemies.clear();
         bossSpawned = false;
         if (!gameWon) {
@@ -1343,6 +1472,7 @@ void Game::update(float dt) {
                 achievements.onKill(totalKills);
                 achievements.onKillStreak(player.killStreak.count);
                 totalKillsEver++;
+                if (endgame.isActive()) endgame.recordKill(it->isBoss());
                 if (openWorldMode) worldEvents.notifyTargetEnemyKilled(it->position);
 
                 // VITORIA — o Nucleo KRONOS foi destruido
@@ -1685,9 +1815,10 @@ void Game::handleInput(float dt) {
         return;
     }
 
-    // ── Inventory absorbs 1/2/3/U when open ──────────────────────────────────
+    // ── Inventory absorbs 1/2/3/U/X when open ────────────────────────────────
     if (showInventory) {
         player.handleInventoryInput();
+        if (IsKeyPressed(KEY_X)) batchSalvageLowTier();
         bool lc = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
         bool rc = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
         if (lc || rc) {
@@ -1696,6 +1827,24 @@ void Game::handleInput(float dt) {
         }
         if (IsKeyPressed(KEY_I) || IsKeyPressed(KEY_ESCAPE)) showInventory = false;
         return;
+    }
+
+    // World Map toggle ([M])
+    if (input.isPressedOnce(Action::WorldMap) && !chatActive && !dialogOpen &&
+        !shopSystem.open && !craftingSystem.open && !showSkillTree) {
+        showWorldMap = !showWorldMap;
+        return;
+    }
+
+    // Co-op quick revive ([R] near a downed ally)
+    if (netActive && IsKeyPressed(KEY_R)) {
+        for (const auto& p : net.peers()) {
+            if (p.downed && Vector2Distance(player.position, { p.x, p.y }) <= 120.0f) {
+                net.sendRevive(p.id);
+                triggerPlayerSpeech(Loc::tr("COOP_REVIVE", "REVIVENDO ALIADO..."), 2.0f);
+                break;
+            }
+        }
     }
 
     // Mouse no mundo: raycast no plano do chão 3D (pipeline 2.5D).

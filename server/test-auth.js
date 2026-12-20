@@ -311,6 +311,107 @@ async function run() {
       }
     });
 
+    await check("ehp blocked in lobby, relayed in private party room with clamped hp", async () => {
+      const c1 = await openWs(token);
+      const c2 = await openWs(token2);
+      try {
+        // Blocked in lobby.
+        c1.ws.send(JSON.stringify({ t: "ehp", id: 101, hp: 500, x: 10, y: 20 }));
+        const lobbyEhp = await waitForMsg(c2.msgs, (m) => m.t === "ehp", 300);
+        if (lobbyEhp) throw new Error("lobby ehp should have been blocked");
+
+        // Join shared party room.
+        c1.ws.send(JSON.stringify({ t: "join", room: "squad_ehp" }));
+        c2.ws.send(JSON.stringify({ t: "join", room: "squad_ehp" }));
+        await new Promise((r) => setTimeout(r, 100));
+
+        // Negative hp clamps to 0.
+        c1.ws.send(JSON.stringify({ t: "ehp", id: 102, hp: -42, x: 11.2, y: 22.8 }));
+        const negEhp = await waitForMsg(c2.msgs, (m) => m.t === "ehp" && m.id === 102);
+        if (!negEhp) throw new Error("party ehp (negative hp) not relayed");
+        if (negEhp.hp !== 0) throw new Error(`expected negative hp clamped to 0, got ${negEhp.hp}`);
+
+        // Oversized hp clamps to 1e7.
+        c1.ws.send(JSON.stringify({ t: "ehp", id: 103, hp: 999999999, x: 1, y: 2 }));
+        const hiEhp = await waitForMsg(c2.msgs, (m) => m.t === "ehp" && m.id === 103);
+        if (!hiEhp) throw new Error("party ehp (oversized hp) not relayed");
+        if (hiEhp.hp !== 1e7) throw new Error(`expected oversized hp clamped to 1e7, got ${hiEhp.hp}`);
+
+        // Valid hp passes through.
+        c1.ws.send(JSON.stringify({ t: "ehp", id: 104, hp: 2500, x: 5.5, y: 6.5 }));
+        const okEhp = await waitForMsg(c2.msgs, (m) => m.t === "ehp" && m.id === 104);
+        if (!okEhp || okEhp.hp !== 2500) {
+          throw new Error(`expected valid hp=2500, got ${JSON.stringify(okEhp)}`);
+        }
+      } finally {
+        c1.ws.close();
+        c2.ws.close();
+      }
+    });
+
+    await check("wevent blocked in lobby, relayed in private party room with clamped prog", async () => {
+      const c1 = await openWs(token);
+      const c2 = await openWs(token2);
+      try {
+        // Blocked in lobby.
+        c1.ws.send(JSON.stringify({ t: "wevent", et: 2, x: 100, y: 200, prog: 0.5, done: false }));
+        const lobbyEv = await waitForMsg(c2.msgs, (m) => m.t === "wevent", 300);
+        if (lobbyEv) throw new Error("lobby wevent should have been blocked");
+
+        // Join shared party room.
+        c1.ws.send(JSON.stringify({ t: "join", room: "squad_wevent" }));
+        c2.ws.send(JSON.stringify({ t: "join", room: "squad_wevent" }));
+        await new Promise((r) => setTimeout(r, 100));
+
+        // Out-of-range prog clamps to [0, 1].
+        c1.ws.send(JSON.stringify({ t: "wevent", et: 3, x: 10, y: 20, prog: -0.75, done: false }));
+        const lowEv = await waitForMsg(c2.msgs, (m) => m.t === "wevent" && m.et === 3);
+        if (!lowEv) throw new Error("party wevent (negative prog) not relayed");
+        if (lowEv.prog !== 0) throw new Error(`expected negative prog clamped to 0, got ${lowEv.prog}`);
+
+        c1.ws.send(JSON.stringify({ t: "wevent", et: 4, x: 30, y: 40, prog: 2.5, done: true }));
+        const hiEv = await waitForMsg(c2.msgs, (m) => m.t === "wevent" && m.et === 4);
+        if (!hiEv) throw new Error("party wevent (prog > 1) not relayed");
+        if (hiEv.prog !== 1 || hiEv.done !== true) {
+          throw new Error(`expected prog=1 and done=true, got ${JSON.stringify(hiEv)}`);
+        }
+      } finally {
+        c1.ws.close();
+        c2.ws.close();
+      }
+    });
+
+    await check("revive blocked in lobby, relayed in private party room with verified JWT from", async () => {
+      const c1 = await openWs(token);
+      const c2 = await openWs(token2);
+      try {
+        // Blocked in lobby.
+        c1.ws.send(JSON.stringify({ t: "revive", from: "spoofed_admin", target: "peer_id" }));
+        const lobbyRev = await waitForMsg(c2.msgs, (m) => m.t === "revive", 300);
+        if (lobbyRev) throw new Error("lobby revive should have been blocked");
+
+        // Join shared party room.
+        c1.ws.send(JSON.stringify({ t: "join", room: "squad_revive" }));
+        c2.ws.send(JSON.stringify({ t: "join", room: "squad_revive" }));
+        await new Promise((r) => setTimeout(r, 100));
+
+        // Spoofed `from` MUST be overwritten with verified JWT ws.user.id.
+        const longTarget = "t_" + "x".repeat(100);
+        c1.ws.send(JSON.stringify({ t: "revive", from: "spoofed_admin", target: longTarget }));
+        const revMsg = await waitForMsg(c2.msgs, (m) => m.t === "revive");
+        if (!revMsg) throw new Error("party revive was not relayed");
+        if (revMsg.from !== userId) {
+          throw new Error(`expected verified JWT from='${userId}', got '${revMsg.from}'`);
+        }
+        if (revMsg.target.length !== 64) {
+          throw new Error(`expected target truncated to 64 chars, got ${revMsg.target.length}`);
+        }
+      } finally {
+        c1.ws.close();
+        c2.ws.close();
+      }
+    });
+
     console.log(`\nResult: ${passed} passed, ${failed} failed`);
     process.exitCode = failed > 0 ? 1 : 0;
   } finally {

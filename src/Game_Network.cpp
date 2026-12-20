@@ -1,6 +1,7 @@
 // Game_Network.cpp — multiplayer (NetClient), remote players, and party rooms.
 // Extracted from Game.cpp. Same class Game.
 #include "Game.h"
+#include "../integration/steam/SteamIntegration.h"
 #include <raylib.h>
 #include <raymath.h>
 #include <cmath>
@@ -28,7 +29,10 @@ void Game::startNetwork() {
         const std::string uid = store.userId();
         myNetId = uid.empty() ? std::to_string(netId) : uid;
         const std::string u = wsUrl();
-        netActive = net.init(Player::className(player.charClass), myNetId,
+        std::string pname = SteamIntegration::isAvailable()
+            ? SteamIntegration::playerName()
+            : std::string(Player::className(player.charClass));
+        netActive = net.init(pname.c_str(), myNetId,
                              u.c_str(), store.token().c_str());
     } else {
         startStore();          // ensure login request is in flight
@@ -42,7 +46,10 @@ void Game::pollStartNetwork() {
     const std::string uid = store.userId();
     myNetId = uid.empty() ? std::to_string(netId) : uid;
     const std::string u = wsUrl();
-    netActive = net.init(Player::className(player.charClass), myNetId,
+    std::string pname = SteamIntegration::isAvailable()
+        ? SteamIntegration::playerName()
+        : std::string(Player::className(player.charClass));
+    netActive = net.init(pname.c_str(), myNetId,
                          u.c_str(), store.token().c_str());
 }
 
@@ -60,9 +67,9 @@ void Game::renderRemotePlayers() const {
         DrawRectangle((int)p.x - 9, (int)p.y - 14, 18, 28, c);
         DrawCircle((int)p.x, (int)(p.y - 20), 9.0f, c);
         DrawCircleLines((int)p.x, (int)(p.y - 20), 9.0f, ColorAlpha(WHITE, 0.4f));
-        int w = MeasureText(p.name, 11);
+        int w = UiFont::measure(p.name, 11);
         DrawRectangle((int)p.x - w/2 - 3, (int)p.y - 42, w + 6, 14, ColorAlpha(BLACK, 0.6f));
-        DrawText(p.name, (int)p.x - w/2, (int)p.y - 40, 11, ColorAlpha(WHITE, 0.95f));
+        UiFont::draw(p.name, (int)p.x - w/2, (int)p.y - 40, 11, ColorAlpha(WHITE, 0.95f));
         DrawCircle((int)p.x + 11, (int)(p.y - 30), 3.0f, Color{0,255,80,255}); // online
     }
 }
@@ -146,7 +153,7 @@ void Game::drawPartyPanel() const {
     if (!partyPanel) {
         bool isParty = (g_cachedRoom.rfind("party_", 0) == 0);
         const char* roomLbl = isParty ? g_cachedRoom.c_str() + 6 : "PUBLICO";
-        DrawText(TextFormat("GRUPO: %s  |  Aliados online: %d  [O]",
+        UiFont::draw(TextFormat("GRUPO: %s  |  Aliados online: %d  [O]",
                  roomLbl, allies),
                  14, 30, 11, ColorAlpha(C_cyan, 0.6f));
         return;
@@ -155,7 +162,7 @@ void Game::drawPartyPanel() const {
     std::string room = net.currentRoom();
     bool isParty = (room.rfind("party_", 0) == 0);
     const char* roomLbl = isParty ? room.c_str() + 6 : "PUBLICO";
-    DrawText(TextFormat("GRUPO: %s  |  Aliados online: %d  [O]",
+    UiFont::draw(TextFormat("GRUPO: %s  |  Aliados online: %d  [O]",
              roomLbl, allies),
              14, 30, 11, ColorAlpha(C_cyan, 0.6f));
 
@@ -163,30 +170,30 @@ void Game::drawPartyPanel() const {
     int px = screenWidth/2 - pw/2, py = screenHeight/2 - ph/2;
     DrawRectangle(0, 0, screenWidth, screenHeight, ColorAlpha(BLACK, 0.55f));
     DrawPanel(px, py, pw, ph, C_cyan, 0.95f);
-    DrawText("GRUPO / ALIANCA", px + 18, py + 14, 22, C_cyan);
-    DrawText("Jogue junto com amigos na mesma sala em tempo real.",
+    UiFont::draw("GRUPO / ALIANCA", px + 18, py + 14, 22, C_cyan);
+    UiFont::draw("Jogue junto com amigos na mesma sala em tempo real.",
              px + 18, py + 44, 12, ColorAlpha(WHITE, 0.6f));
 
     int y = py + 78;
-    DrawText(TextFormat("Sala atual: %s", isParty ? roomLbl : "PUBLICO (lobby)"),
+    UiFont::draw(TextFormat("Sala atual: %s", isParty ? roomLbl : "PUBLICO (lobby)"),
              px + 18, y, 14, C_cyan); y += 26;
-    DrawText(TextFormat("Aliados conectados: %d", allies), px + 18, y, 14,
+    UiFont::draw(TextFormat("Aliados conectados: %d", allies), px + 18, y, 14,
              Color{0,230,120,255}); y += 30;
 
-    DrawText("Digite um codigo e ENTER para entrar num grupo:", px + 18, y, 12,
+    UiFont::draw("Digite um codigo e ENTER para entrar num grupo:", px + 18, y, 12,
              ColorAlpha(WHITE, 0.7f)); y += 20;
     DrawRectangle(px + 18, y, 200, 26, ColorAlpha(BLACK, 0.5f));
     DrawRectangleLinesEx({(float)(px+18),(float)y,200,26}, 1.5f, C_cyan);
-    DrawText(partyInput.empty() ? "_" : partyInput.c_str(), px + 26, y + 5, 18, WHITE);
+    UiFont::draw(partyInput.empty() ? "_" : partyInput.c_str(), px + 26, y + 5, 18, WHITE);
     y += 38;
 
-    DrawText("[C] Criar grupo privado   [L] Sala publica   [O] Fechar",
+    UiFont::draw("[C] Criar grupo privado   [L] Sala publica   [O] Fechar",
              px + 18, y, 12, ColorAlpha(C_cyan, 0.8f));
     y += 26;
     int shown = 0;
     for (const auto& p : net.peers()) {
         if (shown >= 4) break;
-        DrawText(TextFormat("- %s", p.name[0] ? p.name : "Operador"),
+        UiFont::draw(TextFormat("- %s", p.name[0] ? p.name : "Operador"),
                  px + 26, y, 12, ColorAlpha(WHITE, 0.75f));
         y += 16; shown++;
     }

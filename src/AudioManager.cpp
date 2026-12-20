@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <random>
+#include <string>
 
 static const float kPI = 3.14159265f;
 
@@ -1290,17 +1291,46 @@ void AudioManager::init() {
         sfxPortalSuck=sfxSynth(SR,N,s); SetSoundVolume(sfxPortalSuck,0.50f);
     }
 
-    // Initialize musicLoaded
-    for (int i = 0; i < kNumZones; ++i) musicLoaded[i] = false;
+    // Initialize musicLoaded / musicIsExternal and crossfade state
+    for (int i = 0; i < kNumZones; ++i) {
+        musicLoaded[i] = false;
+        musicIsExternal[i] = false;
+    }
+    crossfadeFromIdx = -1;
+    crossfadeTimer = 0.0f;
+    combatMix = 0.0f;
 
-    // ── Music -- all 11 zones (30s loops) ────────────────────────────────────
+    // ── Music -- all 11 zones (external .ogg/.wav override, else 30s synth) ─
     const float DUR = 30.0f;
     ZoneID allZones[kNumZones] = {
         ZoneID::LARuins, ZoneID::Bunker, ZoneID::KronosForge, ZoneID::KronosNexus,
         ZoneID::Cemetery, ZoneID::CursedFarm, ZoneID::GhostCity, ZoneID::DarkForest,
         ZoneID::Catacombs, ZoneID::AbandonedManor, ZoneID::InfernoZone
     };
+    static const char* kZoneSlugs[kNumZones] = {
+        "la_ruins", "bunker", "kronos_forge", "kronos_nexus",
+        "cemetery", "cursed_farm", "ghost_city", "dark_forest",
+        "catacombs", "abandoned_manor", "inferno"
+    };
     for (int i = 0; i < kNumZones; ++i) {
+        std::string oggPath = std::string("resources/music/") + kZoneSlugs[i] + ".ogg";
+        std::string wavPath = std::string("resources/music/") + kZoneSlugs[i] + ".wav";
+        std::string extPath;
+        if (FileExists(oggPath.c_str()))      extPath = oggPath;
+        else if (FileExists(wavPath.c_str())) extPath = wavPath;
+
+        if (!extPath.empty()) {
+            Music m = LoadMusicStream(extPath.c_str());
+            if (m.stream.sampleRate > 0) {
+                bgMusic[i] = m;
+                musicLoaded[i] = true;
+                musicIsExternal[i] = true;
+                SetMusicVolume(bgMusic[i], 0.48f * musicVolume);
+                continue;
+            }
+            if (m.stream.buffer) UnloadMusicStream(m);
+        }
+
         musicBuffers[i] = buildMusicForZone(allZones[i], DUR, SR);
         bgMusic[i] = LoadMusicStreamFromMemory(".wav",
                         musicBuffers[i].data(), (int)musicBuffers[i].size());
@@ -1338,15 +1368,41 @@ void AudioManager::setZone(ZoneID zone) {
     int oldIdx = (int)currentMusicZone;
     int newIdx = (int)zone;
     if (newIdx < 0 || newIdx >= kNumZones) return;
-    if (oldIdx >= 0 && oldIdx < kNumZones && musicLoaded[oldIdx])
-        StopMusicStream(bgMusic[oldIdx]);
+
+    // Clean up any stale third track if a previous crossfade is still active.
+    if (crossfadeFromIdx >= 0 && crossfadeFromIdx < kNumZones &&
+        crossfadeFromIdx != oldIdx && musicLoaded[crossfadeFromIdx]) {
+        StopMusicStream(bgMusic[crossfadeFromIdx]);
+        SetMusicVolume(bgMusic[crossfadeFromIdx], 0.0f);
+    }
+
+    bool hadPrev = musicPlaying && oldIdx >= 0 && oldIdx < kNumZones &&
+                   oldIdx != newIdx && musicLoaded[oldIdx];
     currentMusicZone = zone;
+
     if (musicLoaded[newIdx]) {
-        float vol = musicEnabled ? ((inCombat ? 0.65f : 0.48f) * musicVolume) : 0.0f;
-        SetMusicVolume(bgMusic[newIdx], vol);
+        if (crossfadeFromIdx == newIdx) {
+            StopMusicStream(bgMusic[newIdx]);
+        }
+        if (hadPrev) {
+            crossfadeFromIdx = oldIdx;
+            crossfadeTimer = crossfadeDur;
+            SetMusicVolume(bgMusic[newIdx], 0.0f);
+        } else {
+            crossfadeFromIdx = -1;
+            crossfadeTimer = 0.0f;
+            float baseGain = (0.48f + 0.17f * combatMix) * musicVolume;
+            SetMusicVolume(bgMusic[newIdx], musicEnabled ? baseGain : 0.0f);
+        }
         PlayMusicStream(bgMusic[newIdx]);
         musicPlaying = true;
     } else {
+        if (hadPrev) {
+            StopMusicStream(bgMusic[oldIdx]);
+            SetMusicVolume(bgMusic[oldIdx], 0.0f);
+        }
+        crossfadeFromIdx = -1;
+        crossfadeTimer = 0.0f;
         musicPlaying = false;
     }
 }
@@ -1355,11 +1411,6 @@ void AudioManager::setCombat(bool fighting) {
     if (!initialized) return;
     if (fighting == inCombat) return;
     inCombat = fighting;
-    int idx = (int)currentMusicZone;
-    if (idx >= 0 && idx < kNumZones && musicLoaded[idx]) {
-        float vol = musicEnabled ? ((fighting ? 0.65f : 0.48f) * musicVolume) : 0.0f;
-        SetMusicVolume(bgMusic[idx], vol);
-    }
 }
 
 void AudioManager::shutdown() {
@@ -1395,6 +1446,7 @@ void AudioManager::shutdown() {
             UnloadMusicStream(bgMusic[i]);
             musicLoaded[i] = false;
         }
+        musicIsExternal[i] = false;
     }
     if (menuMusicLoaded) {
         UnloadMusicStream(menuMusic);
@@ -1404,15 +1456,57 @@ void AudioManager::shutdown() {
     initialized = false;
     musicPlaying = false;
     menuMusicPlaying = false;
+    crossfadeFromIdx = -1;
+    crossfadeTimer = 0.0f;
+    combatMix = 0.0f;
 }
 
-void AudioManager::updateMusic() {
+void AudioManager::updateMusic(float dt) {
     if (!initialized) return;
+    if (dt < 0.0f) dt = 0.0f;
+
+    // Smoothly ramp combat intensity mix over ~1.2 seconds.
+    float targetMix = inCombat ? 1.0f : 0.0f;
+    float mixStep = dt / 1.2f;
+    if (combatMix < targetMix)      combatMix = std::min(targetMix, combatMix + mixStep);
+    else if (combatMix > targetMix) combatMix = std::max(targetMix, combatMix - mixStep);
+
+    float baseGain = (0.48f + 0.17f * combatMix) * musicVolume;
     int idx = (int)currentMusicZone;
+
+    if (crossfadeFromIdx >= 0 && crossfadeFromIdx < kNumZones && musicLoaded[crossfadeFromIdx]) {
+        crossfadeTimer -= dt;
+        float t = (crossfadeDur > 0.0f) ? (1.0f - crossfadeTimer / crossfadeDur) : 1.0f;
+        if (t < 0.0f) t = 0.0f;
+        if (t >= 1.0f) {
+            StopMusicStream(bgMusic[crossfadeFromIdx]);
+            SetMusicVolume(bgMusic[crossfadeFromIdx], 0.0f);
+            crossfadeFromIdx = -1;
+            crossfadeTimer = 0.0f;
+            if (musicPlaying && idx >= 0 && idx < kNumZones && musicLoaded[idx]) {
+                SetMusicVolume(bgMusic[idx], musicEnabled ? baseGain : 0.0f);
+            }
+        } else {
+            float oldVol = musicEnabled ? (baseGain * (1.0f - t)) : 0.0f;
+            float newVol = musicEnabled ? (baseGain * t) : 0.0f;
+            SetMusicVolume(bgMusic[crossfadeFromIdx], oldVol);
+            UpdateMusicStream(bgMusic[crossfadeFromIdx]);
+            if (musicPlaying && idx >= 0 && idx < kNumZones && musicLoaded[idx]) {
+                SetMusicVolume(bgMusic[idx], newVol);
+            }
+        }
+    } else if (musicPlaying && idx >= 0 && idx < kNumZones && musicLoaded[idx]) {
+        SetMusicVolume(bgMusic[idx], musicEnabled ? baseGain : 0.0f);
+    }
+
     if (musicPlaying && idx >= 0 && idx < kNumZones && musicLoaded[idx])
         UpdateMusicStream(bgMusic[idx]);
     if (menuMusicPlaying && menuMusicLoaded)
         UpdateMusicStream(menuMusic);
+}
+
+void AudioManager::updateMusic() {
+    updateMusic(1.0f / 60.0f);
 }
 
 void AudioManager::playMenuMusic() {
@@ -1421,6 +1515,8 @@ void AudioManager::playMenuMusic() {
         // Stop zone music if any
         for (int i = 0; i < kNumZones; ++i)
             if (musicLoaded[i]) StopMusicStream(bgMusic[i]);
+        crossfadeFromIdx = -1;
+        crossfadeTimer = 0.0f;
         musicPlaying = false;
         SetMusicVolume(menuMusic, musicEnabled ? (0.58f * musicVolume) : 0.0f);
         PlayMusicStream(menuMusic);
@@ -1451,9 +1547,20 @@ static inline float clampVol01(float v) {
 void AudioManager::setMusicEnabled(bool b) {
     musicEnabled = b;
     if (!initialized) return;
-    float zv = b ? ((inCombat ? 0.65f : 0.48f) * musicVolume) : 0.0f;
-    for (int i = 0; i < kNumZones; ++i)
-        if (musicLoaded[i]) SetMusicVolume(bgMusic[i], zv);
+    float baseGain = (0.48f + 0.17f * combatMix) * musicVolume;
+    bool fading = (crossfadeFromIdx >= 0 && crossfadeFromIdx < kNumZones && crossfadeDur > 0.0f);
+    float fadeT = fading ? std::max(0.0f, std::min(1.0f, 1.0f - crossfadeTimer / crossfadeDur)) : 1.0f;
+    int curIdx = (int)currentMusicZone;
+    for (int i = 0; i < kNumZones; ++i) {
+        if (!musicLoaded[i]) continue;
+        float zv = 0.0f;
+        if (b) {
+            if (fading && i == crossfadeFromIdx) zv = baseGain * (1.0f - fadeT);
+            else if (i == curIdx)                zv = baseGain * fadeT;
+            else                                 zv = baseGain;
+        }
+        SetMusicVolume(bgMusic[i], zv);
+    }
     if (menuMusicLoaded) SetMusicVolume(menuMusic, b ? (0.58f * musicVolume) : 0.0f);
 }
 
@@ -1472,9 +1579,20 @@ void AudioManager::setMasterVolume(float v) {
 void AudioManager::setMusicVolume(float v) {
     musicVolume = clampVol01(v);
     if (!initialized) return;
-    float zv = musicEnabled ? ((inCombat ? 0.65f : 0.48f) * musicVolume) : 0.0f;
-    for (int i = 0; i < kNumZones; ++i)
-        if (musicLoaded[i]) SetMusicVolume(bgMusic[i], zv);
+    float baseGain = (0.48f + 0.17f * combatMix) * musicVolume;
+    bool fading = (crossfadeFromIdx >= 0 && crossfadeFromIdx < kNumZones && crossfadeDur > 0.0f);
+    float fadeT = fading ? std::max(0.0f, std::min(1.0f, 1.0f - crossfadeTimer / crossfadeDur)) : 1.0f;
+    int curIdx = (int)currentMusicZone;
+    for (int i = 0; i < kNumZones; ++i) {
+        if (!musicLoaded[i]) continue;
+        float zv = 0.0f;
+        if (musicEnabled) {
+            if (fading && i == crossfadeFromIdx) zv = baseGain * (1.0f - fadeT);
+            else if (i == curIdx)                zv = baseGain * fadeT;
+            else                                 zv = baseGain;
+        }
+        SetMusicVolume(bgMusic[i], zv);
+    }
     if (menuMusicLoaded) SetMusicVolume(menuMusic, musicEnabled ? (0.58f * musicVolume) : 0.0f);
 }
 

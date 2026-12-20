@@ -241,6 +241,12 @@ Game::~Game() {
     m_castleTex.reset();
     m_marketTex.reset();
     m_wellTex.reset();
+    if (m_grassMeshReady) {
+        UnloadMesh(m_grassMesh);
+        m_grassMesh = Mesh{};
+        m_grassMeshReady = false;
+    }
+    m_shWorldInst.reset();
     m_shWorld.reset();
     m_whiteTex.reset();
     tempEntityTarget.reset();
@@ -266,9 +272,9 @@ void Game::drawDifficultyScreen() const {
 
     // Title
     const char* title = "SELECIONE A DIFICULDADE";
-    int titleW = MeasureText(title, 30);
-    DrawText(title, screenWidth/2 - titleW/2 + 3, 101, 30, ColorAlpha({0,140,255,255}, 0.25f));
-    DrawText(title, screenWidth/2 - titleW/2, 98, 30, Color{0,235,255,255});
+    int titleW = UiFont::measure(title, 30);
+    UiFont::draw(title, screenWidth/2 - titleW/2 + 3, 101, 30, ColorAlpha({0,140,255,255}, 0.25f));
+    UiFont::draw(title, screenWidth/2 - titleW/2, 98, 30, Color{0,235,255,255});
     {
         int ty = 134;
         DrawLine(screenWidth/2 - 340, ty, screenWidth/2 + 340, ty, ColorAlpha({0,235,255,255}, 0.45f));
@@ -330,11 +336,11 @@ void Game::drawDifficultyScreen() const {
 
         // Number badge
         DrawRectangle(cx+cardW-26, cy+4, 22, 18, ColorAlpha(ds.labelColor, 0.20f));
-        DrawText(TextFormat("%d", i+1), cx+cardW-21, cy+6, 13, ColorAlpha(ds.labelColor, 0.85f));
+        UiFont::draw(TextFormat("%d", i+1), cx+cardW-21, cy+6, 13, ColorAlpha(ds.labelColor, 0.85f));
 
         // Difficulty name
-        int nameW = MeasureText(ds.name, 15);
-        DrawText(ds.name, cx + cardW/2 - nameW/2, cy + 10, 15,
+        int nameW = UiFont::measure(ds.name, 15);
+        UiFont::draw(ds.name, cx + cardW/2 - nameW/2, cy + 10, 15,
                  ColorAlpha(ds.labelColor, alpha));
 
         // Separator
@@ -343,7 +349,7 @@ void Game::drawDifficultyScreen() const {
 
         // Description (clipped to card)
         BeginScissorMode(cx+4, cy+36, cardW-8, 22);
-        DrawText(ds.description, cx+8, cy+36, 10, ColorAlpha(WHITE, alpha * 0.75f));
+        UiFont::draw(ds.description, cx+8, cy+36, 10, ColorAlpha(WHITE, alpha * 0.75f));
         EndScissorMode();
 
         // ── Bars ─────────────────────────────────────────────────────────────
@@ -366,7 +372,7 @@ void Game::drawDifficultyScreen() const {
             float barAlpha = isHov ? 1.0f : 0.65f;
 
             // Label
-            DrawText(bars[b].label, barX, by, 9, ColorAlpha(WHITE, alpha * 0.65f));
+            UiFont::draw(bars[b].label, barX, by, 9, ColorAlpha(WHITE, alpha * 0.65f));
 
             // Track
             DrawRectangle(barX, by + 13, barInnerW, barH2, ColorAlpha(BLACK, 0.55f));
@@ -381,16 +387,16 @@ void Game::drawDifficultyScreen() const {
                                  1.0f, ColorAlpha(bars[b].col, 0.3f * barAlpha));
 
             // Multiplier value
-            DrawText(TextFormat("x%.1f", bars[b].value),
+            UiFont::draw(TextFormat("x%.1f", bars[b].value),
                      cx + cardW - 34, by + 13, 8, ColorAlpha(bars[b].col, barAlpha * 0.9f));
         }
 
         // ── Info line ─────────────────────────────────────────────────────────
         int infoY = barsStartY + 3 * barSpacing + 2;
         DrawLine(cx+4, infoY, cx+cardW-4, infoY, ColorAlpha(ds.labelColor, 0.20f));
-        DrawText(TextFormat("XP:%.1fx  $:%.1fx",  ds.xpMult, ds.creditMult),
+        UiFont::draw(TextFormat("XP:%.1fx  $:%.1fx",  ds.xpMult, ds.creditMult),
                  cx+8, infoY+5, 9, ColorAlpha(Color{160,220,255,255}, alpha * 0.75f));
-        DrawText(TextFormat("Boss HP: x%.1f",     ds.bossHPMult),
+        UiFont::draw(TextFormat("Boss HP: x%.1f",     ds.bossHPMult),
                  cx+8, infoY+18, 9, ColorAlpha(Color{255,160,100,255}, alpha * 0.65f));
 
         // ── "SELECIONADO" badge at bottom ──────────────────────────────────
@@ -398,7 +404,7 @@ void Game::drawDifficultyScreen() const {
             DrawRectangle(cx+6, cy+cardH-22, cardW-12, 18,
                          ColorAlpha(ds.labelColor, 0.25f));
             const char* selTxt = "SELECIONADO";
-            DrawText(selTxt, cx + cardW/2 - MeasureText(selTxt,11)/2,
+            UiFont::draw(selTxt, cx + cardW/2 - UiFont::measure(selTxt,11)/2,
                      cy+cardH-20, 11, ds.labelColor);
         }
     }
@@ -408,9 +414,9 @@ void Game::drawDifficultyScreen() const {
     const char* h1 = "< Setas/Mouse: navegar >";
     const char* h2 = "ENTER ou clique: confirmar";
     const char* h3 = "ESC: voltar";
-    DrawText(h1, screenWidth/2 - MeasureText(h1,13)/2, hy,    13, ColorAlpha(WHITE, 0.55f));
-    DrawText(h2, screenWidth/2 - MeasureText(h2,14)/2, hy+20, 14, ColorAlpha({0,235,255,255}, 0.85f));
-    DrawText(h3, screenWidth/2 - MeasureText(h3,12)/2, hy+42, 12, ColorAlpha(WHITE, 0.38f));
+    UiFont::draw(h1, screenWidth/2 - UiFont::measure(h1,13)/2, hy,    13, ColorAlpha(WHITE, 0.55f));
+    UiFont::draw(h2, screenWidth/2 - UiFont::measure(h2,14)/2, hy+20, 14, ColorAlpha({0,235,255,255}, 0.85f));
+    UiFont::draw(h3, screenWidth/2 - UiFont::measure(h3,12)/2, hy+42, 12, ColorAlpha(WHITE, 0.38f));
 
     EndTextureMode();
 }
@@ -505,6 +511,12 @@ void Game::run() {
     bool menuMusicStarted = false;
     while (!WindowShouldClose() && !quitRequested) {
         SteamIntegration::runCallbacks();
+        if (SteamIntegration::overlayActive()) {
+            if (!inMainMenu && !paused) { paused = true; pausedBySteamOverlay = true; }
+        } else if (pausedBySteamOverlay) {
+            paused = false;
+            pausedBySteamOverlay = false;
+        }
         float dt = std::min(GetFrameTime(), 0.1f);
 
         // Allow F11 fullscreen toggle everywhere (including Main Menu)
@@ -541,6 +553,23 @@ void Game::run() {
                 saveSlotCursor = activeSaveSlot;
                 deleteConfirmSlot = -1;
                 drawMainMenu(); drawSaveSlotsMenu(); presentFrame(); continue;
+            }
+            if (!selectingDifficulty && !selectingCharacter) {
+                if (IsKeyPressed(KEY_A)) {
+                    startEndgameMode(EndgameType::EndlessArena);
+                    menuMusicStarted = false;
+                    continue;
+                }
+                if (IsKeyPressed(KEY_B)) {
+                    startEndgameMode(EndgameType::BossRush);
+                    menuMusicStarted = false;
+                    continue;
+                }
+                if (IsKeyPressed(KEY_D)) {
+                    startEndgameMode(EndgameType::DailySeed);
+                    menuMusicStarted = false;
+                    continue;
+                }
             }
 
             bool hasSave = SaveManager::hasSave(activeSaveSlot) || SaveManager::hasSave(0);
@@ -927,18 +956,18 @@ void Game::drawCharacterSelectScreen() const {
     float tp = 0.9f + 0.1f * std::sin(t * 1.4f);
     const char* title = "ESCOLHA SEU PERSONAGEM";
     int tFont = 36;
-    int tw = MeasureText(title, tFont);
+    int tw = UiFont::measure(title, tFont);
     int txc = cx - tw/2;
-    DrawText(title, txc + 3, 83, tFont, ColorAlpha({0,140,255,255}, 0.25f));
-    DrawText(title, txc,     80, tFont, ColorAlpha({0,235,255,255}, tp));
+    UiFont::draw(title, txc + 3, 83, tFont, ColorAlpha({0,140,255,255}, 0.25f));
+    UiFont::draw(title, txc,     80, tFont, ColorAlpha({0,235,255,255}, tp));
     int bl = tw / 2 + 20;
     DrawLine(cx - bl, 128, cx + bl, 128, ColorAlpha({0,235,255,255}, 0.35f));
     DrawLine(cx - bl - 8, 121, cx - bl, 129, ColorAlpha({0,235,255,255}, 0.6f));
     DrawLine(cx + bl + 8, 121, cx + bl, 129, ColorAlpha({0,235,255,255}, 0.6f));
     DrawRectangle(cx + bl - 2, 121, 2, 8, ColorAlpha({255,180,40,255}, 0.9f));
     const char* sub = "Cada classe tem visual, stats e estilo proprios.";
-    int sw = MeasureText(sub, 16);
-    DrawText(sub, cx - sw/2, 136, 16, ColorAlpha({175,195,220,255}, 0.65f));
+    int sw = UiFont::measure(sub, 16);
+    UiFont::draw(sub, cx - sw/2, 136, 16, ColorAlpha({175,195,220,255}, 0.65f));
 
     const int total = (int)CharacterClass::COUNT;
     const int cardW = 188, cardG = 10;
@@ -986,8 +1015,8 @@ void Game::drawCharacterSelectScreen() const {
         // Nome
         CharacterClass cc = (CharacterClass)i;
         const char* nm = Player::className(cc);
-        int nw = MeasureText(nm, 20);
-        DrawText(nm, bx + cardW/2 - nw/2, csy + 12, 20, sel ? WHITE : col);
+        int nw = UiFont::measure(nm, 20);
+        UiFont::draw(nm, bx + cardW/2 - nw/2, csy + 12, 20, sel ? WHITE : col);
 
         // Avatar (retrato pixel-art da classe)
         int ax = bx + cardW/2, ay = csy + 108;
@@ -1015,11 +1044,11 @@ void Game::drawCharacterSelectScreen() const {
         while (iss >> word) {
             std::string test = line.empty() ? word : line + " " + word;
             if ((int)test.size() > lineMax) {
-                DrawText(line.c_str(), bx + 10, ty, 11, ColorAlpha(WHITE, 0.8f));
+                UiFont::draw(line.c_str(), bx + 10, ty, 11, ColorAlpha(WHITE, 0.8f));
                 ty += 15; line = word;
             } else line = test;
         }
-        if (!line.empty()) DrawText(line.c_str(), bx + 10, ty, 11, ColorAlpha(WHITE, 0.8f));
+        if (!line.empty()) UiFont::draw(line.c_str(), bx + 10, ty, 11, ColorAlpha(WHITE, 0.8f));
 
         const char* fant = Player::classFantasy(cc);
         if (fant) {
@@ -1028,17 +1057,17 @@ void Game::drawCharacterSelectScreen() const {
             while (iss2 >> w2) {
                 std::string test = l2.empty() ? w2 : l2 + " " + w2;
                 if ((int)test.size() > 24) {
-                    DrawText(l2.c_str(), bx + 10, fy, 10, ColorAlpha(col, 0.9f));
+                    UiFont::draw(l2.c_str(), bx + 10, fy, 10, ColorAlpha(col, 0.9f));
                     fy += 13; l2 = w2;
                 } else l2 = test;
             }
-            if (!l2.empty()) DrawText(l2.c_str(), bx + 10, fy, 10, ColorAlpha(col, 0.9f));
+            if (!l2.empty()) UiFont::draw(l2.c_str(), bx + 10, fy, 10, ColorAlpha(col, 0.9f));
         }
     }
 
     {
         const char* hk = "Setas/Mouse para escolher  -  ENTER/Clique para confirmar  -  ESC volta";
-        int hw = MeasureText(hk, 14);
+        int hw = UiFont::measure(hk, 14);
         int hy = csy + cardH + 22;
         DrawRectangle(cx - hw/2 - 16, hy - 8, hw + 32, 26, ColorAlpha({8,16,34,255}, 0.85f));
         int hc = 6;
@@ -1046,7 +1075,7 @@ void Game::drawCharacterSelectScreen() const {
         DrawLine(cx-hw/2 - 16, hy - 8 + hc, cx-hw/2 - 16, hy + 18 - hc, ColorAlpha({0,235,255,255}, 0.5f));
         DrawLine(cx-hw/2 - 16 + hc, hy + 18, cx+hw/2 + 16 - hc, hy + 18, ColorAlpha({0,235,255,255}, 0.5f));
         DrawLine(cx+hw/2 + 16, hy - 8 + hc, cx+hw/2 + 16, hy + 18 - hc, ColorAlpha({0,235,255,255}, 0.5f));
-        DrawText(hk, cx - hw/2, hy - 3, 14, ColorAlpha({200,215,235,255}, 0.75f));
+        UiFont::draw(hk, cx - hw/2, hy - 3, 14, ColorAlpha({200,215,235,255}, 0.75f));
     }
     EndTextureMode();
 }
@@ -1247,7 +1276,7 @@ void Game::drawFloatingNumbers(bool project3D) const {
         int fontSize = (dn.value >= 100.0f) ? 15 :
                        (dn.value >= 50.0f)  ? 13 : 11;
         const char* txt = TextFormat("%s%.0f", dn.prefix.c_str(), dn.value);
-        int tw = MeasureText(txt, fontSize);
+        int tw = UiFont::measure(txt, fontSize);
         Vector2 p;
         if (project3D) {
             // Sobe de verdade no eixo Y do mundo 3D e so entao vira coord de tela.
@@ -1257,8 +1286,8 @@ void Game::drawFloatingNumbers(bool project3D) const {
             p = { dn.pos.x, dn.pos.y - dn.rise - 14.0f };
         }
         // Shadow for readability
-        DrawText(txt, (int)p.x - tw/2 + 1, (int)p.y + 1, fontSize, ColorAlpha(BLACK, 0.6f * alpha));
-        DrawText(txt, (int)p.x - tw/2,     (int)p.y,     fontSize, c);
+        UiFont::draw(txt, (int)p.x - tw/2 + 1, (int)p.y + 1, fontSize, ColorAlpha(BLACK, 0.6f * alpha));
+        UiFont::draw(txt, (int)p.x - tw/2,     (int)p.y,     fontSize, c);
     }
 }
 
@@ -1698,7 +1727,7 @@ void Game::drawPlayerSpeech() const {
 
         const char* txt = text.c_str();
         int fontSize = 14;
-        int tw = MeasureText(txt, fontSize);
+        int tw = UiFont::measure(txt, fontSize);
         int bw = tw + 24, bh = 28;
 
         Vector2 sp = GetWorldToScreenEx({ worldPos.x, height3D, worldPos.y }, camera3D, screenWidth, screenHeight);
@@ -1728,7 +1757,7 @@ void Game::drawPlayerSpeech() const {
         DrawLineEx({(float)(tx+6),(float)tailY},{(float)tx,(float)(tailY+11)},
                    1.5f, ColorAlpha({0,200,255,255}, 0.8f * alpha));
 
-        DrawText(txt, bx + 12, by + 7, fontSize, ColorAlpha({0,240,255,255}, alpha));
+        UiFont::draw(txt, bx + 12, by + 7, fontSize, ColorAlpha({0,240,255,255}, alpha));
     };
 
     // 1. Local Player
@@ -1758,8 +1787,8 @@ void Game::drawStoryBanner() const {
     // Painel COMPACTO, do tamanho do texto. A versao antiga pintava uma barra
     // preta de LARGURA TOTAL da tela: tapava o jogo inteiro numa faixa so pra
     // mostrar duas linhas de texto.
-    int tw = MeasureText(storyBannerText.c_str(), 20);
-    int sw = MeasureText(storyBannerSub.c_str(), 12);
+    int tw = UiFont::measure(storyBannerText.c_str(), 20);
+    int sw = UiFont::measure(storyBannerSub.c_str(), 12);
     int panW = (tw > sw ? tw : sw) + 40;
     int panH = storyBannerSub.empty() ? 34 : 52;
     int panX = screenWidth / 2 - panW / 2;
@@ -1769,15 +1798,15 @@ void Game::drawStoryBanner() const {
     DrawRectangleLinesEx({ (float)panX, (float)panY, (float)panW, (float)panH },
                          1.5f, ColorAlpha(Color{0,200,255,255}, 0.65f * alpha));
 
-    DrawText(storyBannerText.c_str(), screenWidth/2 - tw/2 + 2, panY + 9, 20,
+    UiFont::draw(storyBannerText.c_str(), screenWidth/2 - tw/2 + 2, panY + 9, 20,
              ColorAlpha(BLACK, alpha * 0.8f));
-    DrawText(storyBannerText.c_str(), screenWidth/2 - tw/2, panY + 7, 20,
+    UiFont::draw(storyBannerText.c_str(), screenWidth/2 - tw/2, panY + 7, 20,
              ColorAlpha({0,220,255,255}, alpha));
     if (!storyBannerSub.empty())
-        DrawText(storyBannerSub.c_str(), screenWidth/2 - sw/2 + 1, panY + 34, 12,
+        UiFont::draw(storyBannerSub.c_str(), screenWidth/2 - sw/2 + 1, panY + 34, 12,
                  ColorAlpha(BLACK, alpha * 0.8f));
     if (!storyBannerSub.empty())
-        DrawText(storyBannerSub.c_str(), screenWidth/2 - sw/2, panY + 33, 12,
+        UiFont::draw(storyBannerSub.c_str(), screenWidth/2 - sw/2, panY + 33, 12,
                  ColorAlpha({235,245,255,255}, alpha));
 }
 
@@ -1816,6 +1845,45 @@ Vector2 Game::mouseGround3D() const {
 
 
 
+
+void Game::startEndgameMode(EndgameType type) {
+    startNewGame();
+    uint32_t runSeed = (type == EndgameType::DailySeed)
+        ? EndgameManager::todayUtcSeed()
+        : (worldSeed != 0 ? worldSeed : (uint32_t)GetRandomValue(1, 2000000000));
+    SetRandomSeed(runSeed);
+    endgame.start(type, runSeed);
+    showWorldMap = false;
+    const char* title = (type == EndgameType::BossRush) ? Loc::tr("BOSS_RUSH", "BOSS RUSH")
+                      : (type == EndgameType::DailySeed) ? Loc::tr("ARENA_DAILY", "SEED DIÁRIA")
+                                                         : Loc::tr("ARENA_TITLE", "ARENA INFINITA");
+    showStoryBanner(title, TextFormat("SEED #%u", runSeed), 3.5f);
+    SteamIntegration::setRichPresence("status", title);
+    CrashLog::setContext(title, owPhase, runSeed);
+}
+
+int Game::batchSalvageLowTier() {
+    int count = 0;
+    int gained = 0;
+    for (auto it = player.equipBag.begin(); it != player.equipBag.end();) {
+        if (it->tier <= 1 && it->upgradeLevel == 0 && it->affixCount == 0) {
+            gained += it->salvageValue();
+            it = player.equipBag.erase(it);
+            ++count;
+        } else {
+            ++it;
+        }
+    }
+    if (gained > 0) {
+        player.credits += gained;
+        totalCreditsEarned += gained;
+        materialMetal += count * 2;
+        audio.playPickupCredits();
+        triggerPlayerSpeech(TextFormat("%s: %d (+$%d)",
+            Loc::tr("SALVAGE_DONE", "DESMONTADO"), count, gained), 2.5f);
+    }
+    return count;
+}
 
 void Game::render() {
     // Pipeline único: 2.5D isométrico (mundo 3D voxelizado). O menu principal é

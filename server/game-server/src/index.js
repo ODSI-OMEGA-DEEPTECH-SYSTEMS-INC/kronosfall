@@ -1055,6 +1055,7 @@ wss.on("connection", (ws, _req, user) => {
             a: String(msg.a || "i").slice(0, 4),
             c: uint(msg.c, 0, 5),
             n: ws.user.name || ws.user.id,
+            down: !!msg.down,
           },
           ws
         );
@@ -1078,6 +1079,50 @@ wss.on("connection", (ws, _req, user) => {
         broadcast(
           ws.roomId,
           { t: "espawn", id: uint(msg.id), et: uint(msg.et), x: coord(msg.x), y: coord(msg.y) },
+          ws
+        );
+        break;
+      }
+      case "ehp": {
+        if (ws.roomId === "lobby") break;
+        broadcast(
+          ws.roomId,
+          {
+            t: "ehp",
+            id: uint(msg.id),
+            hp: Number.isFinite(Number(msg.hp)) ? Math.max(0, Math.min(1e7, Number(msg.hp))) : 0,
+            x: coord(msg.x),
+            y: coord(msg.y),
+          },
+          ws
+        );
+        break;
+      }
+      case "wevent": {
+        if (ws.roomId === "lobby") break;
+        broadcast(
+          ws.roomId,
+          {
+            t: "wevent",
+            et: uint(msg.et, 0, 16),
+            x: coord(msg.x),
+            y: coord(msg.y),
+            prog: Number.isFinite(Number(msg.prog)) ? Math.max(0, Math.min(1, Number(msg.prog))) : 0,
+            done: !!msg.done,
+          },
+          ws
+        );
+        break;
+      }
+      case "revive": {
+        if (ws.roomId === "lobby") break;
+        broadcast(
+          ws.roomId,
+          {
+            t: "revive",
+            from: ws.user.id,
+            target: String(msg.target || "").slice(0, 64),
+          },
           ws
         );
         break;

@@ -23,6 +23,9 @@
 #include "AudioManager.h"
 #include "Loc.h"
 #include "WorldEvent.h"
+#include "EndgameMode.h"
+#include "CrashLog.h"
+#include "../integration/steam/SteamIntegration.h"
 
 #include <doctest/doctest.h>
 #include <raymath.h>
@@ -1140,4 +1143,128 @@ TEST_CASE("InputMap - Action::Dash default, rebind, and resetDefaults") {
     im.resetDefaults();
     CHECK(im.getPrimary(Action::Dash) == KEY_LEFT_CONTROL);
     CHECK(im.getAlt(Action::Dash) == KEY_V);
+}
+
+TEST_CASE("Equipment - powerScore and salvageValue") {
+    Equipment empty;
+    CHECK(empty.powerScore() == doctest::Approx(0.0f));
+    CHECK(empty.salvageValue() == 0);
+
+    Equipment w = EDB::rifleEnergia();
+    float baseScore = w.powerScore();
+    CHECK(baseScore > 50.0f);
+    CHECK(w.salvageValue() == w.tier * 35);
+
+    w.upgradeLevel = 2;
+    w.affixCount = 2;
+    w.bonusDamage = 12.0f;
+    CHECK(w.powerScore() > baseScore);
+    CHECK(w.salvageValue() == w.tier * 35 + 2 * 50 + 2 * 25);
+}
+
+TEST_CASE("Enemy - Elite modifiers 0..5, Teleporter blink, and Boss 3-phase transitions") {
+    Enemy e({0.0f, 0.0f}, EnemyType::Scout);
+    e.makeElite(4);
+    CHECK(std::string(e.eliteModName()) == "VAMPIRICO");
+    e.makeElite(5);
+    CHECK(std::string(e.eliteModName()) == "TELEPORTE");
+    e.eliteTeleportCD = 0.01f;
+    e.update(0.1f, {300.0f, 0.0f});
+    CHECK(e.justTeleported);
+
+    Enemy boss({0.0f, 0.0f}, EnemyType::Boss);
+    boss.bossPhase = 1;
+    boss.health = boss.maxHealth * 0.65f;
+    boss.update(0.05f, {400.0f, 0.0f});
+    CHECK(boss.bossPhase == 2);
+    CHECK(boss.justPhaseChanged);
+    CHECK(boss.bossInvulnTimer > 0.0f);
+
+    float preHp = boss.health;
+    boss.takeDamage(100.0f);
+    float takenPhaseShield = preHp - boss.health;
+    CHECK(takenPhaseShield < 30.0f);
+
+    boss.bossInvulnTimer = 0.0f;
+    boss.justPhaseChanged = false;
+    boss.health = boss.maxHealth * 0.30f;
+    boss.update(0.05f, {400.0f, 0.0f});
+    CHECK(boss.bossPhase == 3);
+    CHECK(boss.justPhaseChanged);
+}
+
+TEST_CASE("EndgameManager - daily seed, waves, mutators, score, and atomic leaderboard") {
+    CHECK(EndgameManager::computeDailySeed(2026, 12, 20) == EndgameManager::computeDailySeed(2026, 12, 20));
+    CHECK(EndgameManager::computeDailySeed(2026, 12, 20) != EndgameManager::computeDailySeed(2026, 12, 21));
+
+    EndgameManager em;
+    em.start(EndgameType::EndlessArena, 42);
+    REQUIRE(em.isActive());
+    int cnt = 0; bool spawnBoss = false;
+    CHECK_FALSE(em.update(0.1f, 0, cnt, spawnBoss));
+    CHECK(em.update(1.0f, 0, cnt, spawnBoss));
+    CHECK(em.currentWave() == 1);
+    CHECK(cnt == 6);
+    CHECK_FALSE(spawnBoss);
+
+    em.recordKill(false);
+    em.recordKill(true);
+    CHECK(em.computeScore() == 100 + 25 + 425);
+
+    const std::string tmpLb = "test_leaderboard_tmp.txt";
+    std::remove(tmpLb.c_str());
+    for (int i = 1; i <= 12; ++i) {
+        LeaderboardEntry le;
+        le.date = "2026-12-20";
+        le.seed = 42;
+        le.mode = 1;
+        le.wave = i;
+        le.kills = i * 5;
+        le.score = i * 100;
+        le.charClass = 0;
+        EndgameManager::recordLeaderboardRun(tmpLb, le);
+    }
+    auto top = EndgameManager::loadLeaderboard(tmpLb);
+    std::remove(tmpLb.c_str());
+    REQUIRE(top.size() == 10);
+    CHECK(top.front().score == 1200);
+    CHECK(top.back().score == 300);
+}
+
+TEST_CASE("AudioManager - crossfade and combatMix safe without audio device") {
+    AudioManager am;
+    am.setZone(ZoneID::Bunker);
+    am.setCombat(true);
+    am.updateMusic(0.5f);
+    am.updateMusic();
+    CHECK(am.combatMix == doctest::Approx(0.0f));
+    CHECK(am.crossfadeFromIdx == -1);
+}
+
+TEST_CASE("SteamIntegration - offline fallbacks are safe") {
+    CHECK_FALSE(SteamIntegration::isAvailable());
+    CHECK_FALSE(SteamIntegration::overlayActive());
+    CHECK_FALSE(SteamIntegration::cloudWrite("test.sav", "abc"));
+    std::string out;
+    CHECK_FALSE(SteamIntegration::cloudRead("test.sav", out));
+    SteamIntegration::setRichPresence("status", "Testing");
+    CHECK_FALSE(SteamIntegration::playerName().empty());
+}
+
+TEST_CASE("InputMap - Action::WorldMap default and rebind") {
+    InputMap im;
+    CHECK(im.getPrimary(Action::WorldMap) == KEY_M);
+    CHECK(im.getAlt(Action::WorldMap) == 0);
+    im.bind(Action::WorldMap, KEY_N, false);
+    CHECK(im.getPrimary(Action::WorldMap) == KEY_N);
+    im.resetDefaults();
+    CHECK(im.getPrimary(Action::WorldMap) == KEY_M);
+}
+
+TEST_CASE("CrashLog - formatReport produces deterministic diagnostic text") {
+    std::string rep = CrashLog::formatReport("SIGSEGV", 11, "Ruinas de LA", 2, 20260821);
+    CHECK(rep.find("KRONOSFALL") != std::string::npos);
+    CHECK(rep.find("SIGSEGV") != std::string::npos);
+    CHECK(rep.find("Ruinas de LA") != std::string::npos);
+    CHECK(rep.find("20260821") != std::string::npos);
 }

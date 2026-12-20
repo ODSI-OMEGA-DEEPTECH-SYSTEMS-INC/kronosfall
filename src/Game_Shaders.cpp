@@ -37,6 +37,31 @@ void Game::initWorldShader() {
     m_locNumPtLights = GetShaderLocation(m_shWorld.get(), "numPointLights");
     m_locPtLightPos  = GetShaderLocation(m_shWorld.get(), "pointLightPos");
     m_locPtLightCol  = GetShaderLocation(m_shWorld.get(), "pointLightCol");
+    m_locWetness     = GetShaderLocation(m_shWorld.get(), "wetness");
+    m_locContactAO   = GetShaderLocation(m_shWorld.get(), "contactAO");
+
+    if (FileExists("resources/shaders/world_inst.vs")) {
+        m_shWorldInst = GfxShader(LoadShader("resources/shaders/world_inst.vs", "resources/shaders/world.fs"));
+        if (m_shWorldInst.valid()) {
+            m_shWorldInst.get().locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocationAttrib(m_shWorldInst.get(), "instanceTransform");
+            m_instLocLightDir    = GetShaderLocation(m_shWorldInst.get(), "lightDir");
+            m_instLocLightCol    = GetShaderLocation(m_shWorldInst.get(), "lightColor");
+            m_instLocAmbCol      = GetShaderLocation(m_shWorldInst.get(), "ambientColor");
+            m_instLocCamPos      = GetShaderLocation(m_shWorldInst.get(), "camPos");
+            m_instLocFogCol      = GetShaderLocation(m_shWorldInst.get(), "fogColor");
+            m_instLocFogStart    = GetShaderLocation(m_shWorldInst.get(), "fogStart");
+            m_instLocFogEnd      = GetShaderLocation(m_shWorldInst.get(), "fogEnd");
+            m_instLocRim         = GetShaderLocation(m_shWorldInst.get(), "rimStrength");
+            m_instLocSpecK       = GetShaderLocation(m_shWorldInst.get(), "specularK");
+            m_instLocWorldPer    = GetShaderLocation(m_shWorldInst.get(), "worldPeriod");
+            m_instLocNumPtLights = GetShaderLocation(m_shWorldInst.get(), "numPointLights");
+            m_instLocPtLightPos  = GetShaderLocation(m_shWorldInst.get(), "pointLightPos");
+            m_instLocPtLightCol  = GetShaderLocation(m_shWorldInst.get(), "pointLightCol");
+            m_instLocWetness     = GetShaderLocation(m_shWorldInst.get(), "wetness");
+            m_instLocContactAO   = GetShaderLocation(m_shWorldInst.get(), "contactAO");
+            TraceLog(LOG_INFO, "WORLDINST: instancing GPU ATIVO");
+        }
+    }
     m_worldLit = true;
     TraceLog(LOG_INFO, "WORLDLIT: iluminacao 3D ATIVA");
 }
@@ -81,19 +106,25 @@ void Game::updateWorldShaderUniforms() {
     // mapa fixo: os tiles nao tem grid, usa 480). A fbm gera manchas coerentes
     // e SEM repeticao visivel a cada chunk.
     float per = openWorldMode && (currentZone == ZoneID::LARuins || currentZone == ZoneID::GhostCity) ? 950.0f : 480.0f;
-    SetShaderValue(m_shWorld.get(), m_locLightDir, &ld,   SHADER_UNIFORM_VEC3);
-    SetShaderValue(m_shWorld.get(), m_locLightCol, &lcV,  SHADER_UNIFORM_VEC3);
-    SetShaderValue(m_shWorld.get(), m_locAmbCol,   &ambV, SHADER_UNIFORM_VEC3);
-    SetShaderValue(m_shWorld.get(), m_locCamPos,   &cam,  SHADER_UNIFORM_VEC3);
-    SetShaderValue(m_shWorld.get(), m_locFogCol,   &fog,  SHADER_UNIFORM_VEC3);
-    SetShaderValue(m_shWorld.get(), m_locFogStart, &fs,   SHADER_UNIFORM_FLOAT);
-    SetShaderValue(m_shWorld.get(), m_locFogEnd,   &fe,   SHADER_UNIFORM_FLOAT);
-    SetShaderValue(m_shWorld.get(), m_locRim,      &rim,  SHADER_UNIFORM_FLOAT);
-    SetShaderValue(m_shWorld.get(), m_locSpecK,    &sk,   SHADER_UNIFORM_FLOAT);
-    SetShaderValue(m_shWorld.get(), m_locWorldPer, &per,  SHADER_UNIFORM_FLOAT);
+    float contactAO = 0.35f;
+    SetShaderValue(m_shWorld.get(), m_locLightDir,  &ld,             SHADER_UNIFORM_VEC3);
+    SetShaderValue(m_shWorld.get(), m_locLightCol,  &lcV,            SHADER_UNIFORM_VEC3);
+    SetShaderValue(m_shWorld.get(), m_locAmbCol,    &ambV,           SHADER_UNIFORM_VEC3);
+    SetShaderValue(m_shWorld.get(), m_locCamPos,    &cam,            SHADER_UNIFORM_VEC3);
+    SetShaderValue(m_shWorld.get(), m_locFogCol,    &fog,            SHADER_UNIFORM_VEC3);
+    SetShaderValue(m_shWorld.get(), m_locFogStart,  &fs,             SHADER_UNIFORM_FLOAT);
+    SetShaderValue(m_shWorld.get(), m_locFogEnd,    &fe,             SHADER_UNIFORM_FLOAT);
+    SetShaderValue(m_shWorld.get(), m_locRim,       &rim,            SHADER_UNIFORM_FLOAT);
+    SetShaderValue(m_shWorld.get(), m_locSpecK,     &sk,             SHADER_UNIFORM_FLOAT);
+    SetShaderValue(m_shWorld.get(), m_locWorldPer,  &per,            SHADER_UNIFORM_FLOAT);
+    if (m_locWetness >= 0)   SetShaderValue(m_shWorld.get(), m_locWetness,   &weatherWetness, SHADER_UNIFORM_FLOAT);
+    if (m_locContactAO >= 0) SetShaderValue(m_shWorld.get(), m_locContactAO, &contactAO,      SHADER_UNIFORM_FLOAT);
 
     // Upload up to 12 nearest active dynamic point lights into world.fs so 3D geometry
     // (asphalt, buildings, vehicles, voxels) receives real colored illumination.
+    int n = 0;
+    Vector4 posArr[12]{};
+    Vector4 colArr[12]{};
     if (m_locNumPtLights >= 0 && m_locPtLightPos >= 0 && m_locPtLightCol >= 0) {
         struct Cand { float d2; const LightSource* l; };
         Cand cands[64];
@@ -108,9 +139,7 @@ void Game::updateWorldShaderUniforms() {
             if (cn < 64) cands[cn++] = { d2, &l };
         }
         std::sort(cands, cands + cn, [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
-        int n = std::min(cn, 12);
-        Vector4 posArr[12]{};
-        Vector4 colArr[12]{};
+        n = std::min(cn, 12);
         for (int i = 0; i < n; ++i) {
             const LightSource& l = *cands[i].l;
             posArr[i] = { l.position.x, 32.0f, l.position.y, l.radius * 1.35f };
@@ -121,6 +150,29 @@ void Game::updateWorldShaderUniforms() {
         if (n > 0) {
             SetShaderValueV(m_shWorld.get(), m_locPtLightPos, posArr, SHADER_UNIFORM_VEC4, n);
             SetShaderValueV(m_shWorld.get(), m_locPtLightCol, colArr, SHADER_UNIFORM_VEC4, n);
+        }
+    }
+
+    if (m_shWorldInst.valid()) {
+        Shader si = m_shWorldInst.get();
+        if (m_instLocLightDir >= 0) SetShaderValue(si, m_instLocLightDir, &ld, SHADER_UNIFORM_VEC3);
+        if (m_instLocLightCol >= 0) SetShaderValue(si, m_instLocLightCol, &lcV, SHADER_UNIFORM_VEC3);
+        if (m_instLocAmbCol >= 0)   SetShaderValue(si, m_instLocAmbCol,   &ambV, SHADER_UNIFORM_VEC3);
+        if (m_instLocCamPos >= 0)   SetShaderValue(si, m_instLocCamPos,   &cam, SHADER_UNIFORM_VEC3);
+        if (m_instLocFogCol >= 0)   SetShaderValue(si, m_instLocFogCol,   &fog, SHADER_UNIFORM_VEC3);
+        if (m_instLocFogStart >= 0) SetShaderValue(si, m_instLocFogStart, &fs, SHADER_UNIFORM_FLOAT);
+        if (m_instLocFogEnd >= 0)   SetShaderValue(si, m_instLocFogEnd,   &fe, SHADER_UNIFORM_FLOAT);
+        if (m_instLocRim >= 0)      SetShaderValue(si, m_instLocRim,      &rim, SHADER_UNIFORM_FLOAT);
+        if (m_instLocSpecK >= 0)    SetShaderValue(si, m_instLocSpecK,    &sk, SHADER_UNIFORM_FLOAT);
+        if (m_instLocWorldPer >= 0) SetShaderValue(si, m_instLocWorldPer, &per, SHADER_UNIFORM_FLOAT);
+        if (m_instLocWetness >= 0)  SetShaderValue(si, m_instLocWetness,  &weatherWetness, SHADER_UNIFORM_FLOAT);
+        if (m_instLocContactAO >= 0) SetShaderValue(si, m_instLocContactAO, &contactAO, SHADER_UNIFORM_FLOAT);
+        if (m_instLocNumPtLights >= 0) {
+            SetShaderValue(si, m_instLocNumPtLights, &n, SHADER_UNIFORM_INT);
+            if (n > 0 && m_instLocPtLightPos >= 0 && m_instLocPtLightCol >= 0) {
+                SetShaderValueV(si, m_instLocPtLightPos, posArr, SHADER_UNIFORM_VEC4, n);
+                SetShaderValueV(si, m_instLocPtLightCol, colArr, SHADER_UNIFORM_VEC4, n);
+            }
         }
     }
 }

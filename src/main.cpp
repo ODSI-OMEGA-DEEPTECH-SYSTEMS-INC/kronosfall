@@ -1,4 +1,5 @@
 #include "Game.h"
+#include "CrashLog.h"
 #include <raylib.h>
 #include <string>
 #include <cstdlib>
@@ -48,6 +49,8 @@ int main(int argc, char* argv[]) {
     }
 
     if (headless) printf("HEADLESS: sem janela/GPU (modo CI)\n");
+
+    CrashLog::install("saves/kronosfall_crash.log");
 
     Game game(headless, startPhase);
     game.worldSeed          = seed;

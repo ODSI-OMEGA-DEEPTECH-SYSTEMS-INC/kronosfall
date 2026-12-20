@@ -34,8 +34,8 @@ void Game::drawMainMenu() const {
     DrawRectangle(screenWidth-9, screenHeight-32, 3, 26, frm);
 
     // ── Contadores HUD de fundo (decorativos) ───────────────────────────────
-    DrawText("KRN.LOG // 2047", 18, 14, 12, ColorAlpha({120,160,200,255}, 0.45f));
-    DrawText("NEXUS ONLINE", screenWidth - MeasureText("NEXUS ONLINE", 12) - 18, 14, 12,
+    UiFont::draw("KRN.LOG // 2047", 18, 14, 12, ColorAlpha({120,160,200,255}, 0.45f));
+    UiFont::draw("NEXUS ONLINE", screenWidth - UiFont::measure("NEXUS ONLINE", 12) - 18, 14, 12,
              ColorAlpha({0,235,255,255}, 0.45f + 0.2f * std::sin(t * 1.1f)));
 
     // ── Grade cibernetica animada (fina, discreta) ──────────────────────────
@@ -83,25 +83,25 @@ void Game::drawMainMenu() const {
     // ── TITULO: KRONOSFALL com extrusao + aura neon ─────────────────────────
     float titlePulse = 0.86f + 0.14f * std::sin(t * 1.4f);
     int   titleFont  = 84;
-    int   titleW     = MeasureText("KRONOSFALL", titleFont);
+    int   titleW     = UiFont::measure("KRONOSFALL", titleFont);
     int   titleX     = cx - titleW / 2;
     int   titleY     = cy - 216;
     for (int d = 9; d >= 2; d -= 3)
-        DrawText("KRONOSFALL", titleX + d, titleY + d, titleFont,
+        UiFont::draw("KRONOSFALL", titleX + d, titleY + d, titleFont,
                  ColorAlpha({0,35,80,255}, 0.55f - d * 0.03f));
-    DrawText("KRONOSFALL", titleX + 3, titleY + 3, titleFont,
+    UiFont::draw("KRONOSFALL", titleX + 3, titleY + 3, titleFont,
              ColorAlpha({0,140,255,255}, 0.30f * titlePulse));
-    DrawText("KRONOSFALL", titleX, titleY, titleFont,
+    UiFont::draw("KRONOSFALL", titleX, titleY, titleFont,
              ColorAlpha({185,245,255,255}, titlePulse));
 
     // Tagline oficial (vermelho neon)
     int subFont = 20;
-    int subW    = MeasureText("THE DARKNET IS FALLING. MAKE KRONOS FALL.", subFont);
-    DrawText("THE DARKNET IS FALLING. MAKE KRONOS FALL.", cx - subW/2, titleY + titleFont + 16, subFont,
+    int subW    = UiFont::measure("THE DARKNET IS FALLING. MAKE KRONOS FALL.", subFont);
+    UiFont::draw("THE DARKNET IS FALLING. MAKE KRONOS FALL.", cx - subW/2, titleY + titleFont + 16, subFont,
              ColorAlpha({255,70,90,255}, titlePulse));
     {
-        int tinyX = cx - MeasureText("CLASSIFIED // OPERACAO NEXUS", 11)/2;
-        DrawText("CLASSIFIED // OPERACAO NEXUS", tinyX, titleY + titleFont + 44, 11,
+        int tinyX = cx - UiFont::measure("CLASSIFIED // OPERACAO NEXUS", 11)/2;
+        UiFont::draw("CLASSIFIED // OPERACAO NEXUS", tinyX, titleY + titleFont + 44, 11,
                  ColorAlpha({140,170,205,255}, 0.55f));
     }
 
@@ -114,8 +114,8 @@ void Game::drawMainMenu() const {
     DrawRectangle(cx - 246, sepY - 5, 2, 10, ColorAlpha({255,180,40,255}, 0.9f));
 
     const char* tagline = "2047 - KRONOS domina. O NEXUS e a ultima esperanca.";
-    int tagW = MeasureText(tagline, 17);
-    DrawText(tagline, cx - tagW / 2, sepY + 12, 17, ColorAlpha({175,195,220,255}, 0.78f));
+    int tagW = UiFont::measure(tagline, 17);
+    UiFont::draw(tagline, cx - tagW / 2, sepY + 12, 17, ColorAlpha({175,195,220,255}, 0.78f));
 
     // ── BOTOES (painel angular + trilho neon + badge de tecla) ──────────────
     bool hasSave = SaveManager::exists();
@@ -152,22 +152,22 @@ void Game::drawMainMenu() const {
         DrawLine(bx + bw - c, y + bh - 3, bx + bw, y + bh - 3 - c, brd);
         // Badge da tecla (com recesso chanfrado)
         int keyFont = 15;
-        int keyW    = MeasureText(key, keyFont);
+        int keyW    = UiFont::measure(key, keyFont);
         int badgeX  = bx + 12;
         int badgeW  = keyW + 16;
         DrawRectangle(badgeX, y + 5, badgeW, 20, brd);
         DrawLine(badgeX + badgeW, y + 5, badgeX + badgeW + 5, y + 10, ColorAlpha(brd, 0.8f));
         DrawLine(badgeX + badgeW, y + 25, badgeX + badgeW + 5, y + 20, ColorAlpha(brd, 0.8f));
-        DrawText(key, badgeX + 8, y + 7, keyFont, Color{4, 8, 16, 255});
+        UiFont::draw(key, badgeX + 8, y + 7, keyFont, Color{4, 8, 16, 255});
         // Rotulo
         int labelX = badgeX + badgeW + 16;
-        DrawText(label, labelX, y + 7, 18,
+        UiFont::draw(label, labelX, y + 7, 18,
                  (hover || primary) ? Color{235,245,255,255}
                                     : ColorAlpha({155,180,205,255}, 0.9f));
         // Indicador de selecao (seta pulsante)
         if (hover || primary) {
             float px = 0.6f + 0.4f * std::sin(t * 3.0f);
-            DrawText("»", bx + bw - 26, y + 6, 20, ColorAlpha(primary ? amber : neon, px));
+            UiFont::draw("»", bx + bw - 26, y + 6, 20, ColorAlpha(primary ? amber : neon, px));
             DrawRectangle(bx + 8, y + bh - 1, bw - 16, 2,
                           ColorAlpha(primary ? amber : neon, 0.7f + 0.3f * px));
         }
@@ -184,6 +184,11 @@ void Game::drawMainMenu() const {
     {
         const char* mh = "[S] Slots de Save    [F10 / O] Configurações";
         UiFont::draw(mh, cx - UiFont::measure(mh, 13) / 2, cy + 140, 13, ColorAlpha({0, 235, 255, 255}, 0.78f));
+        const char* eg = TextFormat("[A] %s    [B] %s    [D] %s",
+            Loc::tr("MENU_ARENA", "Arena Infinita"),
+            Loc::tr("MENU_BOSS_RUSH", "Boss Rush"),
+            Loc::tr("MENU_DAILY", "Seed Diária"));
+        UiFont::draw(eg, cx - UiFont::measure(eg, 13) / 2, cy + 162, 13, ColorAlpha(GOLD, 0.88f));
     }
 
     // ── Rodape: chips de recursos (sem sobreposicao de largura) ─────────────
@@ -192,15 +197,15 @@ void Game::drawMainMenu() const {
     const char* feat[] = { "MUNDO ABERTO", "51 INIMIGOS", "CONSTRUCAO RTS",
                            "CRAFTING", "HISTORIA COMPLETA" };
     int fs = 12, sepChip = 34, featW = 0;
-    for (int i = 0; i < 5; ++i) featW += MeasureText(feat[i], fs) + sepChip;
+    for (int i = 0; i < 5; ++i) featW += UiFont::measure(feat[i], fs) + sepChip;
     int fx = cx - featW / 2;
     for (int i = 0; i < 5; ++i) {
-        DrawText(feat[i], fx, screenHeight - 24, fs, ColorAlpha({0,210,240,255}, 0.55f));
-        fx += MeasureText(feat[i], fs) + sepChip - 8;
-        if (i < 4) DrawText("//", fx - 4, screenHeight - 27, 10,
+        UiFont::draw(feat[i], fx, screenHeight - 24, fs, ColorAlpha({0,210,240,255}, 0.55f));
+        fx += UiFont::measure(feat[i], fs) + sepChip - 8;
+        if (i < 4) UiFont::draw("//", fx - 4, screenHeight - 27, 10,
                             ColorAlpha({0,235,255,255}, 0.32f));
     }
-    DrawText("KRONOSFALL SIMULATOR // RELEASE 0.4", 16, screenHeight - 24, 11,
+    UiFont::draw("KRONOSFALL SIMULATOR // RELEASE 0.4", 16, screenHeight - 24, 11,
              ColorAlpha({120,150,190,255}, 0.5f));
 
     EndTextureMode();
@@ -266,12 +271,12 @@ void Game::drawPauseMenu() const {
         } else {
             DrawLine(cx-pbw/2, y+pbh, cx+pbw/2, y+pbh, ColorAlpha(brd, 0.5f));
         }
-        int lw = MeasureText(opts[i].label, 18);
-        DrawText(opts[i].label, cx - lw/2, y + 7, 18, hov ? WHITE : opts[i].col);
-        if (hov) DrawText("»", cx - pbw/2 + 12, y + 5, 19, opts[i].col);
+        int lw = UiFont::measure(opts[i].label, 18);
+        UiFont::draw(opts[i].label, cx - lw/2, y + 7, 18, hov ? WHITE : opts[i].col);
+        if (hov) UiFont::draw("»", cx - pbw/2 + 12, y + 5, 19, opts[i].col);
     }
 
-    DrawText("Setas/Mouse - ENTER confirma - F10 Configurações - ESC continua",
+    UiFont::draw("Setas/Mouse - ENTER confirma - F10 Configurações - ESC continua",
              cx - 235, pnlTop + pnlH + 8, 13, ColorAlpha(WHITE, 0.55f));
 }
 
@@ -370,9 +375,9 @@ void Game::drawLevelUpScreen() const {
     Color Cg={255,210,0,255}; Color Cc={0,220,255,255};
     int ty=(int)(screenHeight/2-160+off);
     const char* ttl=TextFormat("NIVEL %d ATINGIDO!",player.level);
-    DrawText(ttl,screenWidth/2-MeasureText(ttl,36)/2,ty,36,ColorAlpha(Cg,sc));
+    UiFont::draw(ttl,screenWidth/2-UiFont::measure(ttl,36)/2,ty,36,ColorAlpha(Cg,sc));
     const char* sub="Escolha um upgrade (1 / 2 / 3):";
-    DrawText(sub,screenWidth/2-MeasureText(sub,15)/2,ty+44,15,ColorAlpha(WHITE,0.7f*sc));
+    UiFont::draw(sub,screenWidth/2-UiFont::measure(sub,15)/2,ty+44,15,ColorAlpha(WHITE,0.7f*sc));
     int cW=240,cH=160,gap=20;
     int totW=cW*3+gap*2;
     int sX=screenWidth/2-totW/2,cY=(int)(screenHeight/2-60+off);
@@ -393,16 +398,16 @@ void Game::drawLevelUpScreen() const {
         DrawLine(cx+cW-lu,cy2,  cx+cW,cy2+lu,     ColorAlpha(bc,0.9f));
         DrawLine(cx,cy2+cH-lu,  cx+lu,cy2+cH,     ColorAlpha(bc,0.9f));
         DrawLine(cx+cW-lu,cy2+cH,cx+cW,cy2+cH-lu, ColorAlpha(bc,0.9f));
-        DrawText(levelUpOptions[i].title.c_str(),cx+12,cy2+14,16,ColorAlpha(bc,sc));
-        DrawText(levelUpOptions[i].description.c_str(),cx+12,cy2+40,11,ColorAlpha(WHITE,0.75f*sc));
+        UiFont::draw(levelUpOptions[i].title.c_str(),cx+12,cy2+14,16,ColorAlpha(bc,sc));
+        UiFont::draw(levelUpOptions[i].description.c_str(),cx+12,cy2+40,11,ColorAlpha(WHITE,0.75f*sc));
         const char* k=i==0?"[1]":i==1?"[2]":"[3]";
-        DrawText(k,cx+cW-24,cy2+cH-20,13,ColorAlpha(bc,0.8f*sc));
+        UiFont::draw(k,cx+cW-24,cy2+cH-20,13,ColorAlpha(bc,0.8f*sc));
         if (sel) {
             DrawRectangle(cx,cy2,cW,4,Color{255,210,0,200});
         }
     }
     const char* hint="Mouse ou 1/2/3 para selecionar   ENTER para confirmar";
-    DrawText(hint,screenWidth/2-MeasureText(hint,12)/2,(int)(screenHeight/2+125+off),12,ColorAlpha(GRAY,0.7f*sc));
+    UiFont::draw(hint,screenWidth/2-UiFont::measure(hint,12)/2,(int)(screenHeight/2+125+off),12,ColorAlpha(GRAY,0.7f*sc));
 }
 
 void Game::drawEvolutionScreen() const {
@@ -410,7 +415,7 @@ void Game::drawEvolutionScreen() const {
     float sc=levelUpAnimTimer<0.3f?levelUpAnimTimer/0.3f:1.0f;
     Color Cp={180,0,255,255};
     const char* ttl="PONTO DE EVOLUCAO";
-    DrawText(ttl,screenWidth/2-MeasureText(ttl,32)/2,screenHeight/2-170,32,ColorAlpha(Cp,sc));
+    UiFont::draw(ttl,screenWidth/2-UiFont::measure(ttl,32)/2,screenHeight/2-170,32,ColorAlpha(Cp,sc));
     struct EP { const char* name; const char* desc; Color col; } paths[3]={
         {"SOLDADO CYBORG",   "+30% Dano",               {0,200,255,255}},
         {"HACKER FANTASMA",  "+40% Vel  +15% XP",       {0,255,120,255}},
@@ -435,12 +440,12 @@ void Game::drawEvolutionScreen() const {
         DrawLine(cx+cW-eu,cY,  cx+cW,cY+eu,     ColorAlpha(bc,0.9f));
         DrawLine(cx,cY+cH-eu,  cx+eu,cY+cH,     ColorAlpha(bc,0.9f));
         DrawLine(cx+cW-eu,cY+cH,cx+cW,cY+cH-eu, ColorAlpha(bc,0.9f));
-        DrawText(paths[i].name,cx+10,cY+14,14,ColorAlpha(bc,sc));
-        DrawText(paths[i].desc,cx+10,cY+38,11,ColorAlpha(WHITE,0.75f*sc));
-        DrawText(keys[i],cx+cW-28,cY+cH-20,14,ColorAlpha(bc,0.8f*sc));
+        UiFont::draw(paths[i].name,cx+10,cY+14,14,ColorAlpha(bc,sc));
+        UiFont::draw(paths[i].desc,cx+10,cY+38,11,ColorAlpha(WHITE,0.75f*sc));
+        UiFont::draw(keys[i],cx+cW-28,cY+cH-20,14,ColorAlpha(bc,0.8f*sc));
     }
     const char* hint2="A/S/D ou setas para selecionar   ENTER para confirmar";
-    DrawText(hint2,screenWidth/2-MeasureText(hint2,12)/2,screenHeight/2+110,12,ColorAlpha(GRAY,0.7f*sc));
+    UiFont::draw(hint2,screenWidth/2-UiFont::measure(hint2,12)/2,screenHeight/2+110,12,ColorAlpha(GRAY,0.7f*sc));
 }
 
 

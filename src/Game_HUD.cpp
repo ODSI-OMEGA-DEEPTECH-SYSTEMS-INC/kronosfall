@@ -128,6 +128,21 @@ void Game::drawHudAndOverlays() {
     // Open-world dynamic event tracker banner
     if (openWorldMode) worldEvents.renderHUD(screenWidth, screenHeight);
 
+    // Endgame Arena / Boss Rush wave & score badge
+    if (endgame.isActive()) {
+        int ew = 320, eh = 34;
+        int ex = screenWidth / 2 - ew / 2, ey = 62;
+        DrawPanel(ex, ey, ew, eh, GOLD, 0.90f);
+        UiFont::draw(TextFormat("%s %d  |  %s %d  |  %s",
+            Loc::tr("ARENA_WAVE", "ONDA"), endgame.currentWave(),
+            Loc::tr("ARENA_SCORE", "SCORE"), endgame.computeScore(),
+            endgame.activeMutatorName().c_str()),
+            ex + 12, ey + 9, 13, GOLD);
+    }
+
+    // World Map overlay ([M])
+    if (showWorldMap) drawWorldMap();
+
     // Settings overlay (F10)
     if (showSettings) drawSettingsMenu();
 }
@@ -161,8 +176,8 @@ void Game::drawUI() const {
              screenWidth/2 + 95, 5, 13, Color{225,120,255,255});
 
     // Right of top bar — compact hint only (does NOT overflow into quest HUD zone x>940)
-    DrawText("[Q]Cura [I]Itens [B]Construir [C]Forja [E/TAB]Loja [O]Grupo [J]Miss",
-             screenWidth - 470, 5, 10, ColorAlpha(C_cyan, 0.55f));
+    UiFont::draw("[Q]Cura [I]Itens [M]Mapa [B]Base [C]Forja [E]Loja [O]Grupo [J]Miss",
+             screenWidth - 495, 6, 11, ColorAlpha(C_cyan, 0.65f));
 
     // ── PAINEL DE CONTROLES (lado esquerdo) — visivel quando o bot esta off ────
     if (!botController.active && !showLevelUpScreen && !showEvolutionScreen &&

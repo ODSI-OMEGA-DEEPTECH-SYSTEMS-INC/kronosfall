@@ -9,6 +9,7 @@ namespace SteamIntegration {
 namespace {
 bool g_initialized = false;
 bool g_overlayOpen = false;
+constexpr size_t kMaxCloudFileSize = 100u * 1024u * 1024u; // 100 MiB safety cap
 
 #ifdef USE_STEAMWORKS
 class OverlayListener {
@@ -57,6 +58,10 @@ void runCallbacks() {
 #endif
 }
 
+bool isAvailable() {
+    return g_initialized;
+}
+
 void unlockAchievement(const std::string& id) {
 #ifdef USE_STEAMWORKS
     if (g_initialized && SteamUserStats() && !id.empty()) {
@@ -82,6 +87,56 @@ bool overlayActive() {
 #ifdef USE_STEAMWORKS
     return g_initialized && g_overlayOpen;
 #else
+    return false;
+#endif
+}
+
+void setRichPresence(const std::string& key, const std::string& value) {
+#ifdef USE_STEAMWORKS
+    if (g_initialized && SteamFriends() && !key.empty()) {
+        SteamFriends()->SetRichPresence(key.c_str(), value.c_str());
+    }
+#else
+    (void)key;
+    (void)value;
+#endif
+}
+
+bool cloudWrite(const std::string& filename, const std::string& data) {
+#ifdef USE_STEAMWORKS
+    if (!g_initialized || !SteamRemoteStorage()) return false;
+    if (filename.empty() || data.size() > kMaxCloudFileSize) return false;
+    return SteamRemoteStorage()->FileWrite(
+        filename.c_str(),
+        data.data(),
+        static_cast<int32>(data.size())
+    );
+#else
+    (void)filename;
+    (void)data;
+    return false;
+#endif
+}
+
+bool cloudRead(const std::string& filename, std::string& out) {
+#ifdef USE_STEAMWORKS
+    if (!g_initialized || !SteamRemoteStorage()) return false;
+    if (filename.empty()) return false;
+    if (!SteamRemoteStorage()->FileExists(filename.c_str())) return false;
+    const int32 size = SteamRemoteStorage()->GetFileSize(filename.c_str());
+    if (size < 0 || static_cast<size_t>(size) > kMaxCloudFileSize) return false;
+    if (size == 0) {
+        out.clear();
+        return true;
+    }
+    std::string buffer(static_cast<size_t>(size), '\0');
+    const int32 read = SteamRemoteStorage()->FileRead(filename.c_str(), buffer.data(), size);
+    if (read != size) return false;
+    out.swap(buffer);
+    return true;
+#else
+    (void)filename;
+    (void)out;
     return false;
 #endif
 }

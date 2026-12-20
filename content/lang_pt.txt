@@ -82,3 +82,36 @@ victory.menu=Menu Principal
 
 # Story Acts
 story.act_prefix=ATO
+
+# Waves 4-6 Additions
+MAP_TITLE=MAPA MUNDI
+MAP_FAST_TRAVEL=Viagem Rápida
+MAP_LOCKED=Bloqueado
+MAP_BASE=Base
+MAP_HINT=Clique em um setor desbloqueado para viajar
+ARENA_TITLE=ARENA
+ARENA_WAVE=Onda
+ARENA_DAILY=Desafio Diário
+ARENA_SCORE=Pontuação
+BOSS_RUSH=Sequência de Chefes
+LEADERBOARD=Placar de Líderes
+SALVAGE_BTN=Desmontar
+SALVAGE_DONE=Item desmontado!
+EQUIP_UPGRADE=Melhoria
+EQUIP_DOWNGRADE=Inferior
+EQUIP_SAME=Equivalente
+BOSS_PHASE2=FASE 2 — SOBRECARGA!
+BOSS_PHASE3=FASE 3 — PROTOCOLO FINAL!
+WEATHER_RAIN=Chuva
+WEATHER_ASH=Cinzas
+WEATHER_FOG=Neblina
+COOP_REVIVE=Reanimando aliado...
+STEAM_PAUSED=PAUSADO (Overlay da Steam)
+PAUSE_TITLE=PAUSA
+SHOP_TITLE=LOJA
+CRAFT_TITLE=FABRICAÇÃO
+INV_TITLE=INVENTÁRIO
+SKILLTREE_TITLE=ÁRVORE DE HABILIDADES
+MENU_ARENA=Arena
+MENU_BOSS_RUSH=Sequência de Chefes
+MENU_DAILY=Desafio Diário

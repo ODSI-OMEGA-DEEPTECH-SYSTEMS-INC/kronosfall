@@ -99,9 +99,11 @@ public:
     bool  genericPhase2  = false; // bosses de facção sem lógica própria de fase
 
     // Elite system
-    bool  isElite      = false;
-    int   eliteMod     = 0;   // 0=Berserker 1=Armored 2=Volatile 3=Shielded 4=KronosRapid
-    float elitePulse   = 0.0f;
+    bool  isElite         = false;
+    int   eliteMod        = 0;     // 0=Berserker 1=Armored 2=Volatile 3=Shielded 4=Vampiric 5=Teleporter
+    float elitePulse      = 0.0f;
+    float eliteTeleportCD = 4.5f;
+    bool  justTeleported  = false;
 
     // Mitigacao (estilo ARPG): armadura reduz dano plano por hit; escudo Shielded
     // absorve uma fracao de cada golpe e regenera com o tempo.
@@ -117,10 +119,12 @@ public:
     float alertTimer   = 0.0f;
 
     // Boss phase (1..3) + sistema de padrões de ataque épicos
-    int   bossPhase    = 1;
-    float phaseFlash   = 0.0f;   // flash dramático na transição de fase
-    bool  bossInvuln   = false;  // breve invulnerabilidade na troca de fase (Game checa via takeDamage)
-    float bossInvulnTimer = 0.0f;
+    int   bossPhase          = 1;
+    float phaseFlash         = 0.0f;   // flash dramático na transição de fase
+    bool  bossInvuln         = false;  // brief phase-transition shield (Game/takeDamage scale dmg to 15%)
+    float bossInvulnTimer    = 0.0f;
+    bool  justPhaseChanged   = false;
+    int   lastPhaseAnnounced = 1;
     int   bossPattern   = 0;     // 0=idle 1=leque 2=varredura 3=rajada 4=anel
     float bossAtkTimer  = 2.0f;  // tempo até o próximo grande ataque
     int   burstShots    = 0;     // tiros restantes do padrão atual
@@ -190,6 +194,7 @@ public:
     void  takeDamage(float amount);
     void  applyKnockback(Vector2 dir, float force);
     void  makeElite(int mod);   // elevate to elite variant
+    const char* eliteModName() const;
     void  alert();              // called by nearby allies when hit
     bool  isDead() const;
     bool  shouldDropLoot() const;

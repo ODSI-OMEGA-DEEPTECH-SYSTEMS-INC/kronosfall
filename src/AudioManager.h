@@ -81,9 +81,14 @@ public:
     static constexpr int kNumZones = 11;
     Music bgMusic[kNumZones]{};
     bool  musicLoaded[kNumZones] = {};
+    bool  musicIsExternal[kNumZones] = {};
     Music menuMusic{};
     bool  menuMusicLoaded = false;
     ZoneID currentMusicZone = ZoneID::LARuins;
+    int   crossfadeFromIdx = -1;
+    float crossfadeTimer   = 0.0f;
+    float crossfadeDur     = 1.6f;
+    float combatMix        = 0.0f;
     bool  inCombat  = false;
     float combatTimer = 0.0f;
 
@@ -95,6 +100,7 @@ public:
     // ── Core ──────────────────────────────────────────────────────────────────
     void init();
     void shutdown();
+    void updateMusic(float dt);
     void updateMusic();
     void updateAmbient(float dt, int zoneId);
     void setZone(ZoneID zone);
