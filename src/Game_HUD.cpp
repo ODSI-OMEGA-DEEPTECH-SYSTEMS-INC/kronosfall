@@ -165,19 +165,19 @@ void Game::drawUI() const {
 
     // Chapter + zone
     ZoneInfo info = getZoneInfo(currentZone);
-    DrawText(TextFormat("CAP.%d | %s", storyChapter, info.name.c_str()),
-             10, 5, 14, ColorAlpha(C_cyan, 0.9f));
+    UiFont::draw(TextFormat("CAP.%d | %s", storyChapter, info.name.c_str()),
+                 10, 5, 14, ColorAlpha(C_cyan, 0.9f));
 
-    // Center — kills + credits + gems + time (compact, stays inside top bar)
-    DrawText(TextFormat("ABATIDOS: %d   $%d   %.0fs", enemiesKilled, player.credits, sessionTime),
-             screenWidth/2 - 175, 5, 13, ColorAlpha(WHITE, 0.55f));
+    // Center — kills + credits + gems + time (compact, generous spacing)
+    UiFont::draw(TextFormat("ABATIDOS: %d   $%d   %.0fs", enemiesKilled, player.credits, sessionTime),
+                 screenWidth/2 - 220, 6, 13, ColorAlpha(WHITE, 0.65f));
     // Gems premium (saldo do backend) — destaque em magenta
-    DrawText(TextFormat("GEMS %d", store.gems()),
-             screenWidth/2 + 95, 5, 13, Color{225,120,255,255});
+    UiFont::draw(TextFormat("GEMS %d", store.gems()),
+                 screenWidth/2 + 20, 6, 13, Color{225,120,255,255});
 
-    // Right of top bar — compact hint only (does NOT overflow into quest HUD zone x>940)
-    UiFont::draw("[Q]Cura [I]Itens [M]Mapa [B]Base [C]Forja [E]Loja [O]Grupo [J]Miss",
-             screenWidth - 495, 6, 11, ColorAlpha(C_cyan, 0.65f));
+    // Right of top bar — dynamically right-aligned with clean gap after GEMS
+    const char* topHint = "[Q]Cura [I]Itens [M]Mapa [B]Base [C]Forja [E]Loja [O]Grupo [J]Miss";
+    UiFont::draw(topHint, screenWidth - UiFont::measure(topHint, 11) - 12, 6, 11, ColorAlpha(C_cyan, 0.70f));
 
     // ── PAINEL DE CONTROLES (lado esquerdo) — visivel quando o bot esta off ────
     if (!botController.active && !showLevelUpScreen && !showEvolutionScreen &&

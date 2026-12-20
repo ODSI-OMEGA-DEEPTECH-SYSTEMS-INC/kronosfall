@@ -887,7 +887,10 @@ BotController::BotDecision BotController::update(
             else            exploreSafeZoneTimer = 0.0f;
         }
 
-        if (exploreTimer > 3.0f || Vector2Distance(playerPos, botTarget) < 40.0f) {
+        bool headingOutOfSafe = insideSafe &&
+                                Vector2Distance(botTarget, safeZoneCenter) > safeZoneRadius + 150.0f &&
+                                stuckTimer < 2.0f;
+        if ((!headingOutOfSafe && exploreTimer > 3.0f) || Vector2Distance(playerPos, botTarget) < 40.0f) {
             exploreTimer = 0.0f;
 
             if (exploreSafeZoneTimer > 3.0f && safeZoneRadius > 0.0f) {
@@ -896,8 +899,13 @@ BotController::BotDecision BotController::update(
                 exploreSafeZoneTimer = 0.0f;
                 float a = (float)GetRandomValue(0, 359) * DEG2RAD;
                 float r = safeZoneRadius + 300.0f + (float)GetRandomValue(0, 900);
-                botTarget = { safeZoneCenter.x + std::cos(a) * r,
-                              safeZoneCenter.y + std::sin(a) * r };
+                auto pickOut = [&](float ang) {
+                    return Vector2{ safeZoneCenter.x + std::cos(ang) * r,
+                                    safeZoneCenter.y + std::sin(ang) * r };
+                };
+                botTarget = pickOut(a);
+                for (int tryI = 1; tryI < 8 && wallQuery && wallQuery(botTarget); ++tryI)
+                    botTarget = pickOut(a + tryI * 0.785f);
                 addLog("Saindo da zona segura para cacar");
             } else {
                 float angle  = exploreStep * 0.7f;
