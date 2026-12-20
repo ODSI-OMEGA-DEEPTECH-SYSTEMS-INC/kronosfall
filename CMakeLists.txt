@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.14)
 project(Kronosfall LANGUAGES CXX)
 
-# Compat: raylib 5.0 declares an old cmake_minimum_required that CMake >= 3.31
-# rejects. Keeps FetchContent working on newer toolchains.
+# Compat: raylib 5.5 external dependencies may declare an older cmake_minimum_required
+# that CMake >= 3.31 rejects. Keeps FetchContent working on newer toolchains.
 if(NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM)
     set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 endif()
@@ -10,15 +10,14 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-if (MSVC)
-    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
-endif()
+option(USE_STEAMWORKS "Enable Steamworks SDK integration" OFF)
 
 include(FetchContent)
 FetchContent_Declare(
     raylib
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
     GIT_TAG 5.5
+    GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(raylib)
 
@@ -73,13 +72,20 @@ add_executable(darknet
     src/NetClient.cpp
     src/HttpClient.cpp
     src/StoreClient.cpp
+    integration/steam/SteamIntegration.cpp
 )
 
-target_include_directories(darknet PRIVATE src third_party)
+target_include_directories(darknet PRIVATE src third_party integration/steam)
 target_link_libraries(darknet PRIVATE raylib)
+if (MSVC)
+    target_compile_definitions(darknet PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+if (USE_STEAMWORKS)
+    target_compile_definitions(darknet PRIVATE USE_STEAMWORKS)
+endif()
 
 if (WIN32)
-    target_link_libraries(darknet PRIVATE winmm ws2_32 winhttp shell32)
+    target_link_libraries(darknet PRIVATE winmm ws2_32 winhttp shell32 bcrypt)
 endif()
 
 # ── Unit tests (doctest, vendored in third_party/doctest) ─────────────────────
@@ -92,19 +98,32 @@ add_executable(darknet_tests
     tests/test_cases.cpp
     src/CraftingSystem.cpp
     src/Enemy.cpp
+    src/EnemyProjectile.cpp
+    src/EnemyDirector.cpp
     src/SpriteGen.cpp     # SpriteBank, referenced by Enemy::render (not executed)
-    src/SaveManager.cpp   # save/load roundtrip (V5 + legacy V4) — pure file rules
+    src/SaveManager.cpp   # save/load roundtrip (V8 + legacy) — pure file rules
     src/Player.cpp        # used by SaveManager::load (equipItem/applyClass/loadSavedProgress)
-    src/Item.cpp          # Item::createRandom on inventory load
+    src/Item.cpp          # Item::initFromType / createRandom on inventory load
     src/Quest.cpp         # quest construction/update in tests
     src/Skill.cpp         # Player::update/useSkill reference Skill
     src/SkillTree.cpp     # Player::refreshSkillVectors/getEffectiveDamage use perks
     src/Projectile.cpp    # projectile tests
     src/Tilemap.cpp       # tilemap tests
     src/BotController.cpp # telegraph-dodge geometry tests
+    src/AnomalyPortal.cpp
+    src/BuildingSystem.cpp
+    src/InfernoZone.cpp
+    src/Achievement.cpp
+    src/TutorialSystem.cpp
+    src/ShopSystem.cpp
+    src/AudioManager.cpp
+    integration/steam/SteamIntegration.cpp
 )
-target_include_directories(darknet_tests PRIVATE src third_party)
+target_include_directories(darknet_tests PRIVATE src third_party integration/steam)
 target_link_libraries(darknet_tests PRIVATE raylib)
+if (MSVC)
+    target_compile_definitions(darknet_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 if (WIN32)
     target_link_libraries(darknet_tests PRIVATE winmm)
 endif()

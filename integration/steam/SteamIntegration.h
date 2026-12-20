@@ -1,17 +1,17 @@
 #pragma once
 // ─────────────────────────────────────────────────────────────────────────────
-// Steamworks STUB wrapper. When you have the App ID and download the Steamworks SDK,
-// define USE_STEAMWORKS and implement the bodies in SteamIntegration.cpp calling the SDK
-// (steam_api.h). Without the SDK, everything becomes the in the-op only the game compiles normally.
-// The same can be done for Epic (EOS SDK).
+// Steamworks integration wrapper. When USE_STEAMWORKS is defined and the
+// Steamworks SDK is linked, all calls route to the live Steamworks API.
+// Without USE_STEAMWORKS, every call compiles as a safe offline no-op.
 // ─────────────────────────────────────────────────────────────────────────────
+#include <cstdint>
 #include <string>
 
 namespace SteamIntegration {
-    bool init();                      // SteamAPI_Init — false if Steam not running
+    bool init(uint32_t appId = 0);    // SteamAPI_RestartAppIfNecessary + SteamAPI_Init
     void shutdown();                  // SteamAPI_Shutdown
     void runCallbacks();              // call every frame
     void unlockAchievement(const std::string& id);
-    std::string playerName();         // Steam user name
-    bool overlayActive();
+    std::string playerName();         // Steam persona name (null-safe)
+    bool overlayActive();             // true while Steam Overlay is currently open
 }

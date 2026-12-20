@@ -29,7 +29,7 @@ jobs:
       - name: Build Debug (darknet)
         run: cmake --build build --config Debug --target darknet
 
-      - name: Unit tests (doctest 26 cases / 159 assertions)
+      - name: Unit tests (doctest)
         run: build\Release\darknet_tests.exe
 
       - name: Validate seed 7 (bot 120s) - cycle gate
@@ -38,7 +38,7 @@ jobs:
           cd build/Release
           ./darknet.exe --autotest --test-seconds=120 --seed=7 --headless > validate.log 2>&1
           code=$?
-          grep -E "VALIDATION|PHASES:|POSTFX|WORLDLIT" validate.log | head -20
+          grep -E "VALIDATION|PHASES:|POSTFX|WORLDLIT|FINAL BOSS" validate.log | head -20
           test "$code" -eq 0
           test "$(grep -c 'VALIDATION: PASSED' validate.log)" -ge 1
 
@@ -48,6 +48,28 @@ jobs:
           cd build/Release
           ./darknet.exe --autotest --test-seconds=120 --seed=20260821 --headless > validate2.log 2>&1
           code=$?
-          grep -E "VALIDATION|PHASES:|POSTFX|WORLDLIT" validate2.log | head -20
+          grep -E "VALIDATION|PHASES:|POSTFX|WORLDLIT|FINAL BOSS" validate2.log | head -20
           test "$code" -eq 0
           test "$(grep -c 'VALIDATION: PASSED' validate2.log)" -ge 1
+
+  server-tests:
+    name: Backend auth, store, webhook & WS tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install server dependencies
+        working-directory: server/game-server
+        run: npm ci
+
+      - name: Syntax check & integration tests
+        run: |
+          node --check server/game-server/src/index.js
+          node server/test-auth.js

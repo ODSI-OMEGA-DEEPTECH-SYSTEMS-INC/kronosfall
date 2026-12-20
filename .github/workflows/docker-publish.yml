@@ -27,6 +27,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install & test backend before publishing
+        run: |
+          (cd server/game-server && npm ci)
+          node --check server/game-server/src/index.js
+          node server/test-auth.js
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 

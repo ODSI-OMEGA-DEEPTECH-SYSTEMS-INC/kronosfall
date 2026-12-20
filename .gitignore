@@ -57,10 +57,13 @@ DARKNET_VICIO_E_MARKETING.md
 PARA_ANTIGRAVITY.md
 ROADMAP_EXECUTIVO_CLAUDE.md
 
+# Secrets / local environment
+.env
+.env.*
+!.env.example
+
 # Server runtime data
 server/game-server/saves/
-server/game-server/server.log
-server/game-server/server.log.err
 
 # Unused/orphan assets
 resources/models/bridge_diffuse.png

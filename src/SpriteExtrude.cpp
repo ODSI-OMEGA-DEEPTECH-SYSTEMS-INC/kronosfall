@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "SpriteExtrude.h"
 #include <rlgl.h>
 #include <vector>
