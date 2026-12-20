@@ -193,6 +193,20 @@ async function initPostgres(connectionString) {
         save_json JSONB
       )`);
 
+      await candidate.query(`CREATE TABLE IF NOT EXISTS leaderboard (
+        id SERIAL PRIMARY KEY,
+        account TEXT NOT NULL,
+        name TEXT NOT NULL,
+        run_date TEXT NOT NULL,
+        mode INTEGER NOT NULL,
+        wave INTEGER NOT NULL,
+        kills INTEGER NOT NULL,
+        score INTEGER NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+      await candidate.query(`CREATE INDEX IF NOT EXISTS leaderboard_daily_idx
+        ON leaderboard (run_date, mode, score DESC)`);
+
       // Safely remove legacy orphan accounts without email/pass_hash inside a
       // transaction after deleting any referencing child rows (FK-safe).
       const client = await candidate.connect();
@@ -329,6 +343,30 @@ async function savePlayer(p) {
 }
 
 const memProgress = new Map();
+const LEADERBOARD_MEM_MAX = 2000;
+const memLeaderboard = [];
+let memLeaderboardSeq = 1;
+
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+
+function isValidDateStr(s) {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+function parseStrictInt(v, lo, hi) {
+  if (typeof v !== "number" || !Number.isInteger(v)) return null;
+  if (v < lo || v > hi) return null;
+  return v;
+}
+
+function parseQueryInt(v, lo, hi) {
+  if (typeof v !== "string" || !/^\d+$/.test(v)) return null;
+  const n = Number.parseInt(v, 10);
+  if (!Number.isInteger(n) || n < lo || n > hi) return null;
+  return n;
+}
 
 async function getPlayerProgress(accountId) {
   if (pool) {
@@ -904,6 +942,132 @@ app.post(
   })
 );
 
+// ── Leaderboard & public room listing ────────────────────────────────────────
+app.post(
+  "/leaderboard",
+  rateLimit(60_000, 30),
+  auth,
+  asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    const mode = parseStrictInt(body.mode, 1, 3);
+    const wave = parseStrictInt(body.wave, 1, 500);
+    const kills = parseStrictInt(body.kills, 0, 100000);
+    const score = parseStrictInt(body.score, 0, 5000000);
+    if (mode === null || wave === null || kills === null || score === null) {
+      return res.status(400).json({ error: "invalid_leaderboard_payload" });
+    }
+
+    let runDate = todayUtc();
+    if (body.date !== undefined && body.date !== null && body.date !== "") {
+      if (!isValidDateStr(body.date)) {
+        return res.status(400).json({ error: "invalid_date" });
+      }
+      runDate = body.date;
+    }
+
+    // Anti-cheat upper bound for score given wave and kills.
+    const maxAllowedScore = wave * 100 + kills * 25 + wave * 500;
+    if (score > maxAllowedScore) {
+      return res.status(400).json({ error: "score_out_of_bounds" });
+    }
+
+    const account = req.user.id;
+    const name = cleanName(req.user.name || req.user.id);
+
+    if (pool) {
+      const ins = await pool.query(
+        `INSERT INTO leaderboard (account, name, run_date, mode, wave, kills, score)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, account, name, run_date AS date, mode, wave, kills, score, created_at`,
+        [account, name, runDate, mode, wave, kills, score]
+      );
+      return res.json({ ok: true, entry: ins.rows[0] });
+    }
+
+    const entry = {
+      id: memLeaderboardSeq++,
+      account,
+      name,
+      date: runDate,
+      mode,
+      wave,
+      kills,
+      score,
+      created_at: new Date().toISOString(),
+    };
+    memLeaderboard.push(entry);
+    if (memLeaderboard.length > LEADERBOARD_MEM_MAX) {
+      memLeaderboard.splice(0, memLeaderboard.length - LEADERBOARD_MEM_MAX);
+    }
+    return res.json({ ok: true, entry });
+  })
+);
+
+app.get(
+  "/leaderboard/daily",
+  rateLimit(60_000, 60),
+  asyncHandler(async (req, res) => {
+    const qDate = req.query.date;
+    let runDate = todayUtc();
+    if (qDate !== undefined && qDate !== "") {
+      if (!isValidDateStr(String(qDate))) {
+        return res.status(400).json({ error: "invalid_date" });
+      }
+      runDate = String(qDate);
+    }
+
+    const qMode = req.query.mode;
+    let mode = 3;
+    if (qMode !== undefined && qMode !== "") {
+      const parsedMode = parseQueryInt(String(qMode), 1, 3);
+      if (parsedMode === null) {
+        return res.status(400).json({ error: "invalid_mode" });
+      }
+      mode = parsedMode;
+    }
+
+    if (pool) {
+      const rows = await pool.query(
+        `SELECT name, run_date AS date, mode, wave, kills, score, created_at
+         FROM leaderboard
+         WHERE run_date = $1 AND mode = $2
+         ORDER BY score DESC, id ASC
+         LIMIT 20`,
+        [runDate, mode]
+      );
+      return res.json({ ok: true, date: runDate, mode, entries: rows.rows });
+    }
+
+    const entries = memLeaderboard
+      .filter((r) => r.date === runDate && r.mode === mode)
+      .sort((a, b) => (b.score - a.score) || (a.id - b.id))
+      .slice(0, 20)
+      .map((r) => ({
+        name: r.name,
+        date: r.date,
+        mode: r.mode,
+        wave: r.wave,
+        kills: r.kills,
+        score: r.score,
+        created_at: r.created_at,
+      }));
+    return res.json({ ok: true, date: runDate, mode, entries });
+  })
+);
+
+app.get("/rooms", rateLimit(60_000, 60), (_req, res) => {
+  const list = [];
+  for (const [id, clients] of rooms.entries()) {
+    list.push({
+      id,
+      players: clients.size,
+      isPrivate: id !== "lobby",
+    });
+    if (list.length >= 50) break;
+  }
+  return res.json({ ok: true, totalRooms: rooms.size, rooms: list });
+});
+
 app.get("/healthz", (_req, res) =>
   res.json({
     ok: true,
@@ -1122,6 +1286,23 @@ wss.on("connection", (ws, _req, user) => {
             t: "revive",
             from: ws.user.id,
             target: String(msg.target || "").slice(0, 64),
+          },
+          ws
+        );
+        break;
+      }
+      case "proj": {
+        if (ws.roomId === "lobby") break;
+        broadcast(
+          ws.roomId,
+          {
+            t: "proj",
+            from: ws.user.id,
+            x: coord(msg.x),
+            y: coord(msg.y),
+            vx: coord(msg.vx),
+            vy: coord(msg.vy),
+            col: uint(msg.col, 0, 16777215),
           },
           ws
         );

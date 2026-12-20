@@ -412,6 +412,110 @@ async function run() {
       }
     });
 
+    await check("POST /leaderboard auth/anti-cheat and GET /leaderboard/daily sorting", async () => {
+      const today = new Date().toISOString().slice(0, 10);
+
+      // Unauthenticated request must return 401.
+      const unauth = await post("/leaderboard", { date: today, mode: 3, wave: 5, kills: 20, score: 1000 });
+      if (unauth.status !== 401) throw new Error(`expected 401 unauth, got ${unauth.status}`);
+
+      // Inflated score above anti-cheat bound (wave*100 + kills*25 + wave*500) must return 400.
+      const inflated = await post(
+        "/leaderboard",
+        { date: today, mode: 3, wave: 2, kills: 10, score: 2 * 600 + 10 * 25 + 1 },
+        token
+      );
+      if (inflated.status !== 400) throw new Error(`expected 400 inflated score, got ${inflated.status}`);
+
+      // Submit two valid runs (higher score second to verify DESC sorting).
+      const ok1 = await post(
+        "/leaderboard",
+        { date: today, mode: 3, wave: 3, kills: 40, score: 1500 },
+        token
+      );
+      if (ok1.status !== 200) throw new Error(`expected 200 valid run 1, got ${ok1.status}`);
+      const j1 = await ok1.json();
+      if (!j1.ok || !j1.entry || j1.entry.score !== 1500) {
+        throw new Error(`unexpected leaderboard response 1: ${JSON.stringify(j1)}`);
+      }
+
+      const ok2 = await post(
+        "/leaderboard",
+        { date: today, mode: 3, wave: 6, kills: 80, score: 3200 },
+        token2
+      );
+      if (ok2.status !== 200) throw new Error(`expected 200 valid run 2, got ${ok2.status}`);
+
+      const dailyRes = await get(`/leaderboard/daily?date=${today}&mode=3`);
+      if (dailyRes.status !== 200) throw new Error(`expected 200 daily leaderboard, got ${dailyRes.status}`);
+      const daily = await dailyRes.json();
+      if (!daily.ok || daily.date !== today || daily.mode !== 3 || !Array.isArray(daily.entries)) {
+        throw new Error(`unexpected daily payload: ${JSON.stringify(daily)}`);
+      }
+      if (daily.entries.length < 2) {
+        throw new Error(`expected at least 2 entries, got ${daily.entries.length}`);
+      }
+      if (daily.entries[0].score !== 3200 || daily.entries[1].score !== 1500) {
+        throw new Error(`expected DESC sort [3200, 1500], got [${daily.entries[0].score}, ${daily.entries[1].score}]`);
+      }
+    });
+
+    await check("GET /rooms returns valid public room listing without PII", async () => {
+      const c1 = await openWs(token);
+      try {
+        c1.ws.send(JSON.stringify({ t: "join", room: "public_check_room" }));
+        await waitForMsg(c1.msgs, (m) => m.t === "joined" && m.room === "public_check_room");
+
+        const r = await get("/rooms");
+        if (r.status !== 200) throw new Error(`expected 200 /rooms, got ${r.status}`);
+        const j = await r.json();
+        if (!j.ok || !Number.isInteger(j.totalRooms) || !Array.isArray(j.rooms)) {
+          throw new Error(`invalid /rooms payload: ${JSON.stringify(j)}`);
+        }
+        const found = j.rooms.find((rm) => rm.id === "public_check_room");
+        if (!found || found.players !== 1 || found.isPrivate !== true) {
+          throw new Error(`expected active room metadata, got ${JSON.stringify(j.rooms)}`);
+        }
+        const serialized = JSON.stringify(j);
+        if (serialized.includes(email) || serialized.includes(email2) || serialized.includes("pass_hash")) {
+          throw new Error("PII leaked in /rooms response");
+        }
+      } finally {
+        c1.ws.close();
+      }
+    });
+
+    await check("WS proj blocked in lobby, relayed in private party room with verified JWT from", async () => {
+      const c1 = await openWs(token);
+      const c2 = await openWs(token2);
+      try {
+        // Blocked in lobby.
+        c1.ws.send(JSON.stringify({ t: "proj", from: "spoofed_id", x: 10, y: 20, vx: 300, vy: -150, col: 0x00ebff }));
+        const lobbyProj = await waitForMsg(c2.msgs, (m) => m.t === "proj", 300);
+        if (lobbyProj) throw new Error("lobby proj should have been blocked");
+
+        // Join shared party room.
+        c1.ws.send(JSON.stringify({ t: "join", room: "squad_proj" }));
+        c2.ws.send(JSON.stringify({ t: "join", room: "squad_proj" }));
+        await waitForMsg(c1.msgs, (m) => m.t === "joined" && m.room === "squad_proj");
+        await waitForMsg(c2.msgs, (m) => m.t === "joined" && m.room === "squad_proj");
+
+        // Spoofed `from` MUST be overwritten with verified JWT ws.user.id.
+        c1.ws.send(JSON.stringify({ t: "proj", from: "spoofed_id", x: 10.5, y: 20.25, vx: 400, vy: -200, col: 0xff00aa }));
+        const projMsg = await waitForMsg(c2.msgs, (m) => m.t === "proj");
+        if (!projMsg) throw new Error("party proj was not relayed");
+        if (projMsg.from !== userId) {
+          throw new Error(`expected verified JWT from='${userId}', got '${projMsg.from}'`);
+        }
+        if (projMsg.col !== 0xff00aa) {
+          throw new Error(`expected col=${0xff00aa}, got ${projMsg.col}`);
+        }
+      } finally {
+        c1.ws.close();
+        c2.ws.close();
+      }
+    });
+
     console.log(`\nResult: ${passed} passed, ${failed} failed`);
     process.exitCode = failed > 0 ? 1 : 0;
   } finally {

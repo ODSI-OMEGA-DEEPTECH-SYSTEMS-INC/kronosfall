@@ -37,8 +37,13 @@ void Game::initWorldShader() {
     m_locNumPtLights = GetShaderLocation(m_shWorld.get(), "numPointLights");
     m_locPtLightPos  = GetShaderLocation(m_shWorld.get(), "pointLightPos");
     m_locPtLightCol  = GetShaderLocation(m_shWorld.get(), "pointLightCol");
-    m_locWetness     = GetShaderLocation(m_shWorld.get(), "wetness");
-    m_locContactAO   = GetShaderLocation(m_shWorld.get(), "contactAO");
+    m_locWetness       = GetShaderLocation(m_shWorld.get(), "wetness");
+    m_locContactAO     = GetShaderLocation(m_shWorld.get(), "contactAO");
+    m_locLightSpaceMat = GetShaderLocation(m_shWorld.get(), "lightSpaceMatrix");
+    m_locShadowMap     = GetShaderLocation(m_shWorld.get(), "shadowMap");
+    m_locShadowEnabled = GetShaderLocation(m_shWorld.get(), "shadowMapEnabled");
+
+    initShadowMap();
 
     if (FileExists("resources/shaders/world_inst.vs")) {
         m_shWorldInst = GfxShader(LoadShader("resources/shaders/world_inst.vs", "resources/shaders/world.fs"));
@@ -119,6 +124,20 @@ void Game::updateWorldShaderUniforms() {
     SetShaderValue(m_shWorld.get(), m_locWorldPer,  &per,            SHADER_UNIFORM_FLOAT);
     if (m_locWetness >= 0)   SetShaderValue(m_shWorld.get(), m_locWetness,   &weatherWetness, SHADER_UNIFORM_FLOAT);
     if (m_locContactAO >= 0) SetShaderValue(m_shWorld.get(), m_locContactAO, &contactAO,      SHADER_UNIFORM_FLOAT);
+    if (m_locShadowEnabled >= 0) {
+        int sEn = m_shadowMapReady ? 1 : 0;
+        SetShaderValue(m_shWorld.get(), m_locShadowEnabled, &sEn, SHADER_UNIFORM_INT);
+        if (m_shadowMapReady && m_locLightSpaceMat >= 0) {
+            SetShaderValueMatrix(m_shWorld.get(), m_locLightSpaceMat, m_lightSpaceMat);
+        }
+        if (m_shadowMapReady && m_locShadowMap >= 0) {
+            int slot = 10;
+            rlActiveTextureSlot(slot);
+            rlEnableTexture(m_shadowDepthTex);
+            SetShaderValue(m_shWorld.get(), m_locShadowMap, &slot, SHADER_UNIFORM_INT);
+            rlActiveTextureSlot(0);
+        }
+    }
 
     // Upload up to 12 nearest active dynamic point lights into world.fs so 3D geometry
     // (asphalt, buildings, vehicles, voxels) receives real colored illumination.
@@ -175,6 +194,90 @@ void Game::updateWorldShaderUniforms() {
             }
         }
     }
+}
+
+void Game::initShadowMap() {
+    m_shadowMapReady = false;
+    if (!FileExists("resources/shaders/shadow_depth.vs") || !FileExists("resources/shaders/shadow_depth.fs")) {
+        return;
+    }
+    m_shShadowDepth = GfxShader(LoadShader("resources/shaders/shadow_depth.vs", "resources/shaders/shadow_depth.fs"));
+    if (!m_shShadowDepth.valid()) return;
+
+    m_shadowFbo = rlLoadFramebuffer();
+    if (m_shadowFbo == 0) { m_shShadowDepth.reset(); return; }
+    rlEnableFramebuffer(m_shadowFbo);
+    m_shadowDepthTex = rlLoadTextureDepth(1024, 1024, false);
+    rlFramebufferAttach(m_shadowFbo, m_shadowDepthTex, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+    if (rlFramebufferComplete(m_shadowFbo)) {
+        m_shadowMapReady = true;
+        TraceLog(LOG_INFO, "SHADOWMAP: direcional 1024x1024 PCF 3x3 ATIVO");
+    } else {
+        rlUnloadTexture(m_shadowDepthTex);
+        rlUnloadFramebuffer(m_shadowFbo);
+        m_shadowDepthTex = 0;
+        m_shadowFbo = 0;
+        m_shShadowDepth.reset();
+        TraceLog(LOG_WARNING, "SHADOWMAP: FBO incompleto - fallback sem sombras");
+    }
+    rlDisableFramebuffer();
+}
+
+void Game::renderShadowPass() {
+    if (!m_shadowMapReady || !m_shShadowDepth.valid()) return;
+
+    // Flush any queued 2D background draws before switching FBO & matrices
+    rlDrawRenderBatchActive();
+    Matrix savedProj = rlGetMatrixProjection();
+    Matrix savedMV   = rlGetMatrixModelview();
+
+    float ang = worldClock * 6.2831853f;
+    Vector3 lightDir = Vector3Normalize({ -0.42f * cosf(ang) - 0.30f, -1.0f, -0.30f * sinf(ang) - 0.22f });
+    Vector3 center = { camera.target.x, 0.0f, camera.target.y };
+    Vector3 lightPos = Vector3Subtract(center, Vector3Scale(lightDir, 850.0f));
+
+    Matrix lightView = MatrixLookAt(lightPos, center, { 0.0f, 1.0f, 0.0f });
+    float orthoSize = 720.0f;
+    Matrix lightProj = MatrixOrtho(-orthoSize, orthoSize, -orthoSize, orthoSize, 50.0f, 1900.0f);
+    m_lightSpaceMat = MatrixMultiply(lightView, lightProj);
+
+    rlEnableFramebuffer(m_shadowFbo);
+    rlViewport(0, 0, 1024, 1024);
+    rlClearScreenBuffers();
+    rlEnableDepthTest();
+    rlSetMatrixProjection(lightProj);
+    rlSetMatrixModelview(lightView);
+
+    BeginShaderMode(m_shShadowDepth.get());
+    // Cast shadows from player, nearby enemies, and destructibles
+    DrawCube({ player.position.x, 22.0f, player.position.y }, 18.0f, 44.0f, 18.0f, WHITE);
+    for (const auto& e : enemies) {
+        if (e.isDead()) continue;
+        if (std::fabs(e.position.x - center.x) > orthoSize || std::fabs(e.position.y - center.z) > orthoSize) continue;
+        float h = e.isBoss() ? 70.0f : (e.type == EnemyType::Tank ? 48.0f : 36.0f);
+        DrawCube({ e.position.x, h * 0.5f, e.position.y }, e.radius * 1.4f, h, e.radius * 1.4f, WHITE);
+    }
+    for (const auto& p : destructibles.props) {
+        if (p.destroyed) continue;
+        if (std::fabs(p.position.x - center.x) > orthoSize || std::fabs(p.position.y - center.z) > orthoSize) continue;
+        DrawCube({ p.position.x, 14.0f, p.position.y }, p.radius * 1.4f, 28.0f, p.radius * 1.4f, WHITE);
+    }
+    rlDrawRenderBatchActive();
+    EndShaderMode();
+
+    rlDisableDepthTest();
+    rlDisableFramebuffer();
+    // Restore matrices and active texture slot 0 before BeginTextureMode(gameTarget)
+    rlSetMatrixProjection(savedProj);
+    rlSetMatrixModelview(savedMV);
+    rlActiveTextureSlot(0);
+}
+
+void Game::unloadShadowMap() {
+    if (m_shadowDepthTex != 0) { rlUnloadTexture(m_shadowDepthTex); m_shadowDepthTex = 0; }
+    if (m_shadowFbo != 0) { rlUnloadFramebuffer(m_shadowFbo); m_shadowFbo = 0; }
+    m_shShadowDepth.reset();
+    m_shadowMapReady = false;
 }
 
 void Game::initPostFX() {

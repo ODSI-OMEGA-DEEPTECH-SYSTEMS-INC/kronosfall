@@ -90,6 +90,14 @@ public:
     int  selectedBagEquip = 0;
     void equipFromBag(int idx);   // troca o item da bolsa pelo equipado do slot
 
+    // 2 Loadouts rapidos ([F1]) + filtro de loot comum ([H]) + bonus de conjunto
+    struct EquipLoadout { Equipment weapon, armor, implant; };
+    EquipLoadout loadouts[2];
+    int  activeLoadout  = 0;
+    bool hideCommonLoot = false;
+    Equipment::SetBonusSummary activeSetBonus;
+    void swapLoadout();
+
     // Assinatura da APARENCIA (arma/armadura/implante/tinta). O modelo 3D e gerado
     // a partir do sprite 2D e fica CACHEADO: sem incluir isto na chave do cache, o
     // personagem continuava com o visual antigo depois de trocar de equipamento.

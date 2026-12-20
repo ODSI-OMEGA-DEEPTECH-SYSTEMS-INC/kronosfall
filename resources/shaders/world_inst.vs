@@ -14,12 +14,14 @@ out vec2 fragTexCoord;
 out vec4 fragColor;
 out vec3 fragNormal;
 out vec3 fragPosW;
+out vec4 fragPosLightSpace;
 
 void main() {
     mat4 mvpi = mvp * instanceTransform;
-    fragTexCoord = vertexTexCoord;
-    fragColor    = vertexColor;
-    fragNormal   = normalize(mat3(instanceTransform) * vertexNormal);
-    fragPosW     = vec3(instanceTransform * vec4(vertexPosition, 1.0));
-    gl_Position  = mvpi * vec4(vertexPosition, 1.0);
+    fragTexCoord      = vertexTexCoord;
+    fragColor         = vertexColor;
+    fragNormal        = normalize(mat3(instanceTransform) * vertexNormal);
+    fragPosW          = vec3(instanceTransform * vec4(vertexPosition, 1.0));
+    fragPosLightSpace = vec4(0.0, 0.0, 0.0, 1.0);
+    gl_Position       = mvpi * vec4(vertexPosition, 1.0);
 }

@@ -25,6 +25,10 @@
 #include "WorldEvent.h"
 #include "EndgameMode.h"
 #include "CrashLog.h"
+#include "Codex.h"
+#include "ContentMod.h"
+#include "DestructibleProp.h"
+#include "Companion.h"
 #include "../integration/steam/SteamIntegration.h"
 
 #include <doctest/doctest.h>
@@ -1267,4 +1271,131 @@ TEST_CASE("CrashLog - formatReport produces deterministic diagnostic text") {
     CHECK(rep.find("SIGSEGV") != std::string::npos);
     CHECK(rep.find("Ruinas de LA") != std::string::npos);
     CHECK(rep.find("20260821") != std::string::npos);
+}
+
+TEST_CASE("Equipment - Set bonuses (2pc/3pc Nexus, Abyssal, Inferno), sockets, and lock") {
+    Equipment w = EDB::rifleEnergia();
+    Equipment a = EDB::armaduraAvan();
+    Equipment imp;
+    auto b2 = Equipment::computeSetBonus(w, a, imp);
+    CHECK(b2.nexusCount == 2);
+    CHECK(b2.dmgMult == doctest::Approx(1.10f));
+    CHECK(b2.hpBonus == doctest::Approx(40.0f));
+    CHECK(b2.activeSummary.find("NEXUS (2/3)") != std::string::npos);
+
+    imp = EDB::neuralLink();
+    auto b3 = Equipment::computeSetBonus(w, a, imp);
+    CHECK(b3.nexusCount == 3);
+    CHECK(b3.dmgMult == doctest::Approx(1.22f));
+    CHECK(b3.defBonus == doctest::Approx(8.0f));
+
+    w.socketMod = WeaponSocket::Piercing;
+    CHECK(std::string(Equipment::socketName(w.socketMod)) == "PERFURANTE");
+    w.locked = true;
+    CHECK(w.locked);
+}
+
+TEST_CASE("Player - Loadout swap and set bonus application") {
+    Player p;
+    p.applyClass(CharacterClass::Soldado);
+    p.equippedWeapon = EDB::railgunSkynet();
+    p.equippedArmor  = EDB::exoesqueleto();
+    p.applyEquipmentStats();
+    float dmgAbyssal = p.getEffectiveDamage();
+    CHECK(p.activeSetBonus.abyssalCount == 2);
+
+    p.swapLoadout();
+    CHECK(p.activeLoadout == 1);
+    CHECK(p.equippedWeapon.isEmpty());
+    CHECK(p.getEffectiveDamage() < dmgAbyssal);
+
+    p.swapLoadout();
+    CHECK(p.activeLoadout == 0);
+    CHECK(p.equippedWeapon.id == "railgun_skynet");
+    CHECK(p.getEffectiveDamage() == doctest::Approx(dmgAbyssal));
+}
+
+TEST_CASE("CodexSystem - 52 enemy types, tracking, and atomic save/load") {
+    CodexSystem cx;
+    CHECK(CodexSystem::totalTypes() == 52);
+    cx.recordEncounter(0);
+    cx.recordKill(0);
+    cx.recordKill(51); // Archon
+    CHECK(cx.discoveredCount() == 2);
+    CHECK(cx.killsFor(0) == 1);
+    CHECK(cx.killsFor(51) == 1);
+    CHECK(std::string(CodexSystem::entryInfo(51).name).size() > 0);
+
+    const std::string path = "test_codex_tmp.txt";
+    std::remove(path.c_str());
+    REQUIRE(cx.save(path));
+    CodexSystem loaded;
+    REQUIRE(loaded.load(path));
+    std::remove(path.c_str());
+    CHECK(loaded.discoveredCount() == 2);
+    CHECK(loaded.killsFor(51) == 1);
+}
+
+TEST_CASE("ContentModConfig - base file loading and safe clamping") {
+    ContentModConfig cfg;
+    CHECK(cfg.enemyHpScale == doctest::Approx(1.0f));
+    const std::string path = "test_mod_tmp.txt";
+    {
+        FILE* f = std::fopen(path.c_str(), "wb");
+        REQUIRE(f != nullptr);
+        std::fputs("# comment\nenemyHpScale = 99.0\nbarrelDamage = 250.0\nsocketRerollCost = 5\n", f);
+        std::fclose(f);
+    }
+    REQUIRE(cfg.loadFile(path));
+    std::remove(path.c_str());
+    CHECK(cfg.enemyHpScale == doctest::Approx(5.0f));     // clamped
+    CHECK(cfg.barrelDamage == doctest::Approx(250.0f));
+    CHECK(cfg.socketRerollCost == 10);                    // clamped min
+}
+
+TEST_CASE("DestructibleManager - barrel blast and crate drop triggers") {
+    DestructibleManager dm;
+    dm.props.push_back({ {100.0f, 0.0f}, PropKind::ExplosiveBarrel, 20.0f, 20.0f, 18.0f, false, 0.0f });
+    dm.props.push_back({ {200.0f, 0.0f}, PropKind::SupplyCrate,     20.0f, 20.0f, 18.0f, false, 0.0f });
+    std::vector<Vector2> blasts, drops;
+    CHECK(dm.damageAt({100.0f, 0.0f}, 10.0f, 50.0f, blasts, drops));
+    CHECK(blasts.size() == 1);
+    CHECK(drops.empty());
+    CHECK(dm.damageAt({200.0f, 0.0f}, 10.0f, 50.0f, blasts, drops));
+    CHECK(drops.size() == 1);
+}
+
+TEST_CASE("Companion - TacticalStance names and Hold anchor") {
+    CHECK(std::string(Companion::stanceName(TacticalStance::Follow)) == "SEGUIR");
+    CHECK(std::string(Companion::stanceName(TacticalStance::Hold)) == "DEFENDER");
+    CHECK(std::string(Companion::stanceName(TacticalStance::Aggressive)) == "AGRESSIVO");
+    Companion c(CompanionType::MarcoVeil);
+    c.stance = TacticalStance::Hold;
+    c.holdAnchor = { 500.0f, 500.0f };
+    c.position = { 520.0f, 500.0f };
+    std::vector<Enemy*> none;
+    c.update(0.1f, { 1200.0f, 1200.0f }, none);
+    CHECK(Vector2Distance(c.position, c.holdAnchor) < 200.0f);
+}
+
+TEST_CASE("AudioManager - spatial audio helpers are safe without audio device") {
+    AudioManager am;
+    am.setListenerPosition({100.0f, 100.0f});
+    am.playExplosionAt({250.0f, 100.0f}, true);
+    am.playExplosionAt({250.0f, 100.0f}, false);
+    am.playHitAt({200.0f, 100.0f});
+    CHECK(am.listenerPos.x == doctest::Approx(100.0f));
+}
+
+TEST_CASE("InputMap - Wave 7-9 actions and dynamic prompts") {
+    InputMap im;
+    CHECK(im.getPrimary(Action::Codex) == KEY_N);
+    CHECK(im.getPrimary(Action::LoadoutSwap) == KEY_F1);
+    CHECK(im.getPrimary(Action::CompanionStance) == KEY_T);
+    im.lastInputWasGamepad = false;
+    std::string kbPrompt = im.promptFor(Action::Codex);
+    im.lastInputWasGamepad = true;
+    std::string gpPrompt = im.promptFor(Action::Codex);
+    CHECK_FALSE(kbPrompt.empty());
+    CHECK_FALSE(gpPrompt.empty());
 }

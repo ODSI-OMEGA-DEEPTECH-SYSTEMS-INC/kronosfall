@@ -54,6 +54,15 @@ struct NetReviveEvent {
     std::string target;
 };
 
+struct NetAllyProjectile {
+    std::string from;
+    float       x   = 0.0f;
+    float       y   = 0.0f;
+    float       vx  = 0.0f;
+    float       vy  = 0.0f;
+    uint32_t    col = 0x00EBFF;
+};
+
 class NetClient {
 public:
     std::atomic<bool> enabled{false};
@@ -95,6 +104,8 @@ public:
     std::vector<NetWorldEventSync> drainWorldEvents();
     void sendRevive(const std::string& targetId);
     std::vector<NetReviveEvent> drainRevives();
+    void sendAllyProjectile(float x, float y, float vx, float vy, uint32_t col);
+    std::vector<NetAllyProjectile> drainAllyProjectiles();
 
     // Jogadores remotos vistos nos últimos ~3s (snapshot, só lido na main thread).
     const std::vector<NetPeer>& peers() const { return snapshot_; }
@@ -119,6 +130,7 @@ private:
     std::deque<NetEnemyHp>        enemyHpIn_;      // HP sync updates
     std::deque<NetWorldEventSync> worldEventIn_;   // world event sync updates
     std::deque<NetReviveEvent>    reviveIn_;       // co-op revive signals
+    std::deque<NetAllyProjectile> allyProjIn_;     // co-op ally projectiles
 
     std::string myId_;
     char        myName_[24] = {0};

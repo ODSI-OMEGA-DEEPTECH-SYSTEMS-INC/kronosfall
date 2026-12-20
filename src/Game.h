@@ -36,6 +36,9 @@
 #include "WorldEvent.h"
 #include "EndgameMode.h"
 #include "CrashLog.h"
+#include "Codex.h"
+#include "ContentMod.h"
+#include "DestructibleProp.h"
 #include <vector>
 #include <string>
 #include <raylib.h>
@@ -459,6 +462,18 @@ private:
     bool   m_grassMeshReady = false;
     std::vector<Matrix> m_instMats;
     float  weatherWetness = 0.0f;
+    // Directional Shadow Map (OpenGL depth-only FBO)
+    GfxShader    m_shShadowDepth;
+    unsigned int m_shadowFbo = 0;
+    unsigned int m_shadowDepthTex = 0;
+    bool         m_shadowMapReady = false;
+    Matrix       m_lightSpaceMat{};
+    int          m_locLightSpaceMat = -1;
+    int          m_locShadowMap = -1;
+    int          m_locShadowEnabled = -1;
+    void initShadowMap();
+    void renderShadowPass();
+    void unloadShadowMap();
     void   initWorldShader();
     void   applyWorldShader(Model& m) const;   // liga o shader no material do modelo
     void   applyWorldShader(GfxModel& m) const;
@@ -775,6 +790,15 @@ private:
 
     bool    showWorldMap      = false;
     int     worldMapSelected  = 0;
+    bool    showCodex         = false;
+    int     codexTab          = 0;
+    int     codexCursor       = 0;
+    CodexSystem codex;
+    ContentModConfig contentMod;
+    DestructibleManager destructibles;
+    struct VisualAllyBolt { Vector2 pos, vel; Color col; float life; };
+    std::vector<VisualAllyBolt> allyBolts;
+    TacticalStance squadStance = TacticalStance::Follow;
     bool    pausedBySteamOverlay = false;
     EndgameManager endgame;
     float   netEnemyHpTimer   = 0.0f;
@@ -782,6 +806,8 @@ private:
 
     void    updateWorldMap();
     void    drawWorldMap() const;
+    void    updateCodexMenu();
+    void    drawCodexMenu() const;
     void    startEndgameMode(EndgameType type);
     int     batchSalvageLowTier();
 

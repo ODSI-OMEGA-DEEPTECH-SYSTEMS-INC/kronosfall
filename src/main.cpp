@@ -6,7 +6,7 @@
 #include <ctime>
 
 int main(int argc, char* argv[]) {
-    printf("KRONOSFALL v1.0\n");
+    printf("KRONOSFALL v2.0.0\n");
     printf("Uso: kronosfall.exe [--autobot|--autotest] [--test-seconds=N] [--seed=N] [--start-phase=N]\n");
     printf("  --autotest        bot de teste automatico\n");
     printf("  --test-seconds=N  encerra o teste em N segundos e grava o relatorio\n");

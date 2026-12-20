@@ -42,11 +42,15 @@ add_executable(darknet
     src/Game_SkillTree.cpp
     src/Game_Settings.cpp
     src/Game_WorldMap.cpp
+    src/Game_Codex.cpp
     src/Loc.cpp
     src/UiFont.cpp
     src/WorldEvent.cpp
     src/EndgameMode.cpp
     src/CrashLog.cpp
+    src/Codex.cpp
+    src/ContentMod.cpp
+    src/DestructibleProp.cpp
     src/SkillTree.cpp
     src/SpriteExtrude.cpp
     src/Player.cpp
@@ -134,6 +138,10 @@ add_executable(darknet_tests
     src/WorldEvent.cpp
     src/EndgameMode.cpp
     src/CrashLog.cpp
+    src/Codex.cpp
+    src/ContentMod.cpp
+    src/DestructibleProp.cpp
+    src/Companion.cpp
     integration/steam/SteamIntegration.cpp
 )
 target_include_directories(darknet_tests PRIVATE src third_party integration/steam)

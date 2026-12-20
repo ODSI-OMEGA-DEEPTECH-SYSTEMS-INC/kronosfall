@@ -1,4 +1,5 @@
 #include "Background.h"
+#include "UiFont.h"
 #include <cmath>
 #include <cstring>
 
@@ -420,7 +421,7 @@ void Background::drawCrate(Vector2 pos, Color tint) const {
     DrawLine((int)pos.x-14, (int)pos.y, (int)pos.x+14, (int)pos.y, ColorAlpha(BLACK,0.3f));
     DrawLine((int)pos.x,    (int)pos.y-14,(int)pos.x,  (int)pos.y+14,ColorAlpha(BLACK,0.3f));
     // Stencil letter
-    DrawText("S", (int)pos.x - 4, (int)pos.y - 8, 14, ColorAlpha(BLACK, 0.35f));
+    UiFont::draw("S", (int)pos.x - 4, (int)pos.y - 8, 14, ColorAlpha(BLACK, 0.35f));
 }
 
 void Background::drawTerminal(Vector2 pos, float t) const {
@@ -503,7 +504,7 @@ void Background::drawDataStream(int /*screenW*/, int /*screenH*/, ZoneID zone) c
                                 : ColorAlpha(streamCol, alpha);
 
             char ch[2] = {chars[(int)(d.x * 7 + charY * 3 + j * 17) % charCount], 0};
-            DrawText(ch, (int)d.x, (int)charY, 11, c);
+            UiFont::draw(ch, (int)d.x, (int)charY, 11, c);
         }
     }
 }

@@ -143,6 +143,9 @@ void Game::drawHudAndOverlays() {
     // World Map overlay ([M])
     if (showWorldMap) drawWorldMap();
 
+    // Codex / Bestiary overlay ([N])
+    if (showCodex) drawCodexMenu();
+
     // Settings overlay (F10)
     if (showSettings) drawSettingsMenu();
 }
@@ -176,7 +179,7 @@ void Game::drawUI() const {
                  screenWidth/2 + 20, 6, 13, Color{225,120,255,255});
 
     // Right of top bar — dynamically right-aligned with clean gap after GEMS
-    const char* topHint = "[Q]Cura [I]Itens [M]Mapa [B]Base [C]Forja [E]Loja [O]Grupo [J]Miss";
+    const char* topHint = "[Q]Cura [I]Itens [M]Mapa [N]Codex [F1]Load [T]Esq [B]Base";
     UiFont::draw(topHint, screenWidth - UiFont::measure(topHint, 11) - 12, 6, 11, ColorAlpha(C_cyan, 0.70f));
 
     // ── PAINEL DE CONTROLES (lado esquerdo) — visivel quando o bot esta off ────

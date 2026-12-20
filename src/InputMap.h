@@ -5,6 +5,7 @@
 #include <vector>
 #include <fstream>
 #include <filesystem>
+#include <cmath>
 
 struct KeyBinding {
     int key = 0;          // raylib key code (KEY_W, KEY_SPACE, etc.)
@@ -40,6 +41,11 @@ enum class Action {
 
     // World Map overlay (added after Dash to preserve existing indices)
     WorldMap,
+
+    // Wave 7-9 UX actions (added after WorldMap to preserve existing indices)
+    Codex,
+    LoadoutSwap,
+    CompanionStance,
     
     COUNT
 };
@@ -75,6 +81,128 @@ public:
     }
 
     void resetDefaults() { loadDefaults(); }
+
+    bool lastInputWasGamepad = false;
+
+    // Detect recent gamepad vs keyboard/mouse activity without consuming key queues.
+    void pollInputMode() {
+        bool gamepadActive = false;
+        if (IsGamepadAvailable(0)) {
+            for (int btn = GAMEPAD_BUTTON_LEFT_FACE_UP; btn <= GAMEPAD_BUTTON_RIGHT_THUMB; ++btn) {
+                if (IsGamepadButtonPressed(0, btn)) {
+                    gamepadActive = true;
+                    break;
+                }
+            }
+            if (!gamepadActive) {
+                if (std::fabs(GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X)) > 0.25f ||
+                    std::fabs(GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y)) > 0.25f ||
+                    std::fabs(GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_X)) > 0.25f ||
+                    std::fabs(GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_Y)) > 0.25f ||
+                    GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_TRIGGER) > 0.25f ||
+                    GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.25f) {
+                    gamepadActive = true;
+                }
+            }
+        }
+        if (gamepadActive) {
+            lastInputWasGamepad = true;
+            return;
+        }
+
+        bool kbMouseActive =
+            IsMouseButtonPressed(MOUSE_BUTTON_LEFT) ||
+            IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) ||
+            IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE) ||
+            std::fabs(GetMouseWheelMove()) > 0.01f;
+        if (!kbMouseActive) {
+            Vector2 md = GetMouseDelta();
+            if (std::fabs(md.x) > 1.5f || std::fabs(md.y) > 1.5f) {
+                kbMouseActive = true;
+            }
+        }
+        if (!kbMouseActive) {
+            for (int i = 0; i < (int)Action::COUNT; ++i) {
+                const auto& b = bindings[i];
+                if ((b.key > 0 && IsKeyPressed(b.key)) || (b.alt > 0 && IsKeyPressed(b.alt))) {
+                    kbMouseActive = true;
+                    break;
+                }
+            }
+        }
+        if (!kbMouseActive) {
+            static const int commonKeys[] = {
+                KEY_SPACE, KEY_ENTER, KEY_ESCAPE, KEY_TAB, KEY_BACKSPACE,
+                KEY_LEFT_SHIFT, KEY_RIGHT_SHIFT, KEY_LEFT_CONTROL, KEY_RIGHT_CONTROL,
+                KEY_LEFT_ALT, KEY_RIGHT_ALT, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT
+            };
+            for (int k : commonKeys) {
+                if (IsKeyPressed(k)) { kbMouseActive = true; break; }
+            }
+        }
+        if (!kbMouseActive) {
+            for (int k = KEY_A; k <= KEY_Z; ++k) {
+                if (IsKeyPressed(k)) { kbMouseActive = true; break; }
+            }
+        }
+        if (kbMouseActive) {
+            lastInputWasGamepad = false;
+        }
+    }
+
+    // Concise context-aware button/key prompt for HUD and Steam Deck UX.
+    const char* promptFor(Action a) const {
+        if (lastInputWasGamepad) {
+            switch (a) {
+                case Action::MoveUp:
+                case Action::MoveDown:
+                case Action::MoveLeft:
+                case Action::MoveRight:       return "[LS]";
+                case Action::NavUp:
+                case Action::NavDown:
+                case Action::NavLeft:
+                case Action::NavRight:        return "[D-Pad]";
+                case Action::Interact:
+                case Action::NavSelect:
+                case Action::Jump:            return "[A]";
+                case Action::NavCancel:
+                case Action::Dash:            return "[B]";
+                case Action::Skill1:          return "[X]";
+                case Action::Skill2:          return "[Y]";
+                case Action::Skill3:
+                case Action::Sprint:
+                case Action::LoadoutSwap:
+                case Action::RTSSelectModifier: return "[LB]";
+                case Action::Skill4:
+                case Action::Skill5:
+                case Action::Skill6:
+                case Action::CompanionStance: return "[RB]";
+                case Action::Pause:
+                case Action::Settings:        return "[Start]";
+                case Action::Inventory:
+                case Action::Equipment:
+                case Action::QuestLog:
+                case Action::SkillTree:
+                case Action::Crafting:
+                case Action::Shop:
+                case Action::Map:
+                case Action::WorldMap:
+                case Action::Codex:
+                case Action::ToggleBot:
+                case Action::CycleZone:
+                case Action::InfernoWarp:     return "[Select]";
+                default:                      return "[A]";
+            }
+        }
+        // Small thread-local ring avoids aliasing across multiple calls in one format expression.
+        thread_local std::string bufs[8];
+        thread_local unsigned idx = 0;
+        const auto& b = bindings[(int)a];
+        int key = (b.key > 0) ? b.key : b.alt;
+        std::string& s = bufs[idx++ & 7];
+        s = (key == 0) ? "[-]" : ("[" + keyName(key) + "]");
+        return s.c_str();
+    }
 
     int getPrimary(Action a) const { return bindings[(int)a].key; }
     int getAlt(Action a) const { return bindings[(int)a].alt; }
@@ -115,6 +243,9 @@ public:
             case Action::InfernoWarp:       return "Inferno Warp";
             case Action::Dash:              return "Dash / Dodge";
             case Action::WorldMap:          return "Mapa / World Map";
+            case Action::Codex:             return "Codex / Bestiario";
+            case Action::LoadoutSwap:       return "Trocar Loadout";
+            case Action::CompanionStance:   return "Postura Aliados";
             default:                        return "Unknown";
         }
     }
@@ -176,7 +307,8 @@ public:
             "NavUp", "NavDown", "NavLeft", "NavRight", "NavSelect", "NavCancel",
             "Inventory", "Equipment", "QuestLog", "SkillTree", "Crafting", "Shop",
             "Map", "Pause", "Settings", "RTSSelectModifier",
-            "ToggleBot", "CycleZone", "InfernoWarp", "Dash", "WorldMap"
+            "ToggleBot", "CycleZone", "InfernoWarp", "Dash", "WorldMap",
+            "Codex", "LoadoutSwap", "CompanionStance"
         };
         for (int i = 0; i < (int)Action::COUNT; ++i) {
             const auto& b = bindings[i];
@@ -193,7 +325,8 @@ public:
             "NavUp", "NavDown", "NavLeft", "NavRight", "NavSelect", "NavCancel",
             "Inventory", "Equipment", "QuestLog", "SkillTree", "Crafting", "Shop",
             "Map", "Pause", "Settings", "RTSSelectModifier",
-            "ToggleBot", "CycleZone", "InfernoWarp", "Dash", "WorldMap"
+            "ToggleBot", "CycleZone", "InfernoWarp", "Dash", "WorldMap",
+            "Codex", "LoadoutSwap", "CompanionStance"
         };
         for (int i = 0; i < (int)Action::COUNT; ++i) {
             auto itP = in.find(actionNames[i] + "_primary");
@@ -296,5 +429,10 @@ private:
 
         // World Map overlay (default M, unbound alt)
         bind(Action::WorldMap, KEY_M);
+
+        // Wave 7-9 UX actions
+        bind(Action::Codex,           KEY_N);
+        bind(Action::LoadoutSwap,     KEY_F1);
+        bind(Action::CompanionStance, KEY_T);
     }
 };

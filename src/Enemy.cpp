@@ -1,6 +1,7 @@
 #include "Enemy.h"
 #include "Effects.h"
 #include "SpriteGen.h"
+#include "UiFont.h"
 #include <raymath.h>
 #include <cmath>
 #include <algorithm>
@@ -1178,8 +1179,8 @@ void Enemy::renderAlienBoss() const {
         DrawCircleV(position, radius + 35.0f, ColorAlpha(acidGreen,  0.10f + rage*0.08f));
         DrawCircleLines((int)px,(int)py, radius+50.0f+rage*6.0f, ColorAlpha(purpleGlow, 0.4f+rage*0.4f));
         const char* p2tag = (bossPhase >= 3) ? "!FASE 3!" : "!FASE 2!";
-        int p2w = MeasureText(p2tag,11);
-        DrawText(p2tag,(int)(px-p2w/2),(int)(py-radius-55),11, ColorAlpha(purpleGlow,0.7f+rage*0.3f));
+        int p2w = UiFont::measure(p2tag, 11);
+        UiFont::draw(p2tag, (int)(px-p2w/2), (int)(py-radius-55), 11, ColorAlpha(purpleGlow, 0.7f+rage*0.3f));
     } else {
         DrawCircleV(position, radius + 20.0f, ColorAlpha(acidGreen, 0.15f));
     }
@@ -1258,7 +1259,7 @@ void Enemy::renderAlienBoss() const {
     Color hpCol = hpPct>0.5f ? acidGreen : hpPct>0.25f ? Color{255,200,0,255} : Color{255,50,0,255};
     DrawRectangleRec({px-barW/2,py-radius-18,barW,6},BLACK);
     DrawRectangleRec({px-barW/2,py-radius-18,barW*hpPct,6},hpCol);
-    DrawText("ALIEN BOSS",(int)(px-30),(int)(py-radius-30),10,ColorAlpha(acidGreen,0.9f));
+    UiFont::draw("ALIEN BOSS", (int)(px-30), (int)(py-radius-30), 10, ColorAlpha(acidGreen, 0.9f));
 
     if (hitFlashTimer > 0.0f)
         DrawCircleV(position, radius+8, ColorAlpha({150,255,50,255},0.5f));

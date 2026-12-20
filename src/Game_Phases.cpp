@@ -269,6 +269,7 @@ void Game::advanceOpenWorldPhase() {
 
     player.position = safeZoneCenter;
     activateZoneEnvironment(dest);
+    destructibles.spawnForZone(safeZoneCenter, safeZoneRadius, owPhaseRadius, worldSeed + static_cast<uint32_t>(owPhase * 997));
 
     // RECOMPENSA de fase: fechar um mundo tem que valer alguma coisa, senao o
     // portal e so um corredor. Cura cheia + creditos + uma peca de equipamento.

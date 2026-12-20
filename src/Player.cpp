@@ -1145,6 +1145,7 @@ bool Player::tryFuseItems() {
                 case ItemType::WeaponPart:
                     baseAttackDamage += 12.0f; baseAttackRange += 15.0f; applyEquipmentStats(); break;
                 case ItemType::Credits:     credits += 200; break;
+                default: break;
             }
             if (selectedInvItem >= (int)inventory.size())
                 selectedInvItem = std::max(0, (int)inventory.size() - 1);
@@ -1169,13 +1170,28 @@ void Player::handleInventoryInput() {
         if (IsKeyPressed(KEY_R)) tryFuseItems();
     }
 
-    // Mochila de equipamentos: setas navegam, T equipa o selecionado
+    // Mochila de equipamentos: setas navegam, T equipa, L trava/destrava favorito, H oculta comuns
     int bagSize = (int)equipBag.size();
     if (bagSize > 0) {
         if (IsKeyPressed(KEY_DOWN)) selectedBagEquip = (selectedBagEquip + 1) % bagSize;
         if (IsKeyPressed(KEY_UP))   selectedBagEquip = (selectedBagEquip - 1 + bagSize) % bagSize;
         if (IsKeyPressed(KEY_T))    equipFromBag(selectedBagEquip);
+        if (IsKeyPressed(KEY_L) && selectedBagEquip >= 0 && selectedBagEquip < bagSize) {
+            equipBag[selectedBagEquip].locked = !equipBag[selectedBagEquip].locked;
+        }
     }
+    if (IsKeyPressed(KEY_H)) hideCommonLoot = !hideCommonLoot;
+}
+
+void Player::swapLoadout() {
+    loadouts[activeLoadout].weapon  = equippedWeapon;
+    loadouts[activeLoadout].armor   = equippedArmor;
+    loadouts[activeLoadout].implant = equippedImplant;
+    activeLoadout = 1 - activeLoadout;
+    equippedWeapon  = loadouts[activeLoadout].weapon;
+    equippedArmor   = loadouts[activeLoadout].armor;
+    equippedImplant = loadouts[activeLoadout].implant;
+    applyEquipmentStats();
 }
 
 void Player::heal(float amount) {
@@ -1421,6 +1437,11 @@ void Player::applyEquipmentStats() {
         maxHealth    *= t;
     }
 
+    // Bonus de conjunto (2/3 pecas NEXUS / ABISSAL / INFERNO)
+    activeSetBonus = Equipment::computeSetBonus(equippedWeapon, equippedArmor, equippedImplant);
+    maxHealth += activeSetBonus.hpBonus;
+    defense   += activeSetBonus.defBonus;
+
     // Limites de seguranca: defesa nao passa de 80% e velocidade tem teto
     if (defense > 80.0f) defense = 80.0f;
     if (speed   > 260.0f) speed  = 260.0f;
@@ -1430,7 +1451,8 @@ void Player::applyEquipmentStats() {
 
 float Player::getEffectiveDamage() const {
     return attackDamage * (isOverloaded() ? 1.5f : 1.0f)
-                        * SkillTree::statsFor(perkMask).weaponMult;
+                        * SkillTree::statsFor(perkMask).weaponMult
+                        * activeSetBonus.dmgMult;
 }
 
 bool Player::triggerDash(Vector2 dir, bool inDanger) {
@@ -1469,6 +1491,7 @@ float Player::getCritChance() const {
     if (!equippedWeapon.isEmpty())  c += equippedWeapon.bonusCrit;
     if (!equippedArmor.isEmpty())   c += equippedArmor.bonusCrit;
     if (!equippedImplant.isEmpty()) c += equippedImplant.bonusCrit;
+    c += activeSetBonus.critBonus;
     return std::min(0.75f, std::max(0.0f, c));
 }
 

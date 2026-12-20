@@ -87,7 +87,7 @@ uint32_t EndgameManager::todayUtcSeed() {
 std::string EndgameManager::todayUtcDate() {
     std::tm t{};
     getCurrentUtcTm(t);
-    char buf[16]{};
+    char buf[32]{};
     std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d",
                   t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
     return std::string(buf);

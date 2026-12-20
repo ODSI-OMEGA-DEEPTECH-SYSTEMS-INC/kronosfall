@@ -1,5 +1,6 @@
 #include "Tilemap.h"
 #include "SpriteGen.h"
+#include "UiFont.h"
 #include "rlgl.h"
 #include <raymath.h>
 #include <cmath>
@@ -1036,7 +1037,7 @@ void Tilemap::render(Vector2 camTarget, float zoom) const {
                     DrawCircleV(center, 12+pulse*3, ColorAlpha(pc, 0.30f));
                     Color glowC = {pc.r,pc.g,pc.b,(unsigned char)(100+(int)(155*pulse))};
                     DrawRectangleLinesEx(tile.rect,2.5f,glowC);
-                    DrawText(">>", (int)center.x-12, (int)center.y-9, 18, glowC);
+                    UiFont::draw(">>", (int)center.x-12, (int)center.y-9, 18, glowC);
                     break;
                 }
             }

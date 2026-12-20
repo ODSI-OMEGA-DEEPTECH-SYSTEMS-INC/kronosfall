@@ -16,8 +16,9 @@
 #include <thread>
 #include <cstdint>
 
-struct PremiumItem { std::string id, name, type; int gems = 0; };
-struct GemPack     { std::string id; int gems = 0; double priceBRL = 0.0; };
+struct PremiumItem          { std::string id, name, type; int gems = 0; };
+struct GemPack              { std::string id; int gems = 0; double priceBRL = 0.0; };
+struct OnlineLeaderboardRow { std::string name; std::string date; int wave = 0; int kills = 0; int score = 0; };
 
 class StoreClient {
 public:
@@ -41,18 +42,21 @@ public:
     void refreshAsync();                          // GET  /me
     void buyItemAsync(const std::string& itemId); // POST /store/buy-item
     void buyGemsAsync(const std::string& packId); // POST /store/buy-gems -> Stripe Checkout URL
+    void submitLeaderboardAsync(const std::string& date, int mode, int wave, int kills, int score); // POST /leaderboard
+    void fetchDailyLeaderboardAsync(const std::string& date = "", int mode = 3);                    // GET  /leaderboard/daily
 
     // ── Thread-safe UI getters ───────────────────────────────────────────────
-    bool                     loggedIn()      const { return logged_.load(); }
-    bool                     busy()          const { return busy_.load(); }
-    std::string              userId()        const;
-    int                      gems()          const;
-    int                      invSlots()      const;
-    bool                     xpBoostActive() const;
-    std::vector<PremiumItem> items()         const;
-    std::vector<GemPack>     packs()         const;
-    std::string              lastMessage()   const;
-    bool                     ownsItem(const std::string& id) const;
+    bool                              loggedIn()         const { return logged_.load(); }
+    bool                              busy()             const { return busy_.load(); }
+    std::string                       userId()           const;
+    int                               gems()             const;
+    int                               invSlots()         const;
+    bool                              xpBoostActive()    const;
+    std::vector<PremiumItem>          items()            const;
+    std::vector<GemPack>              packs()            const;
+    std::vector<OnlineLeaderboardRow> dailyLeaderboard() const;
+    std::string                       lastMessage()      const;
+    bool                              ownsItem(const std::string& id) const;
 
 private:
     mutable std::mutex                mtx_;
@@ -69,9 +73,10 @@ private:
     int                      invSlots_      = 40;
     bool                     xpBoostActive_ = false;
     int64_t                  xpBoostUntil_  = 0; // epoch ms (or seconds if <= 1e11)
-    std::vector<PremiumItem> items_;
-    std::vector<GemPack>     packs_;
-    std::vector<std::string> inventory_;
+    std::vector<PremiumItem>          items_;
+    std::vector<GemPack>              packs_;
+    std::vector<OnlineLeaderboardRow> dailyLeaderboard_;
+    std::vector<std::string>          inventory_;
     std::string              msg_;
 
     void setMsg(const std::string& m);

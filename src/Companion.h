@@ -18,6 +18,12 @@ enum class CompanionType {
     LootDrone,    // dron coletor — pega itens/loot (usa wantsCollect — Game precisa ler)
 };
 
+enum class TacticalStance {
+    Follow = 0,
+    Hold,
+    Aggressive
+};
+
 struct Companion {
     Vector2  position     = {0, 0};
     Vector2  velocity     = {0, 0};
@@ -29,6 +35,8 @@ struct Companion {
     CompanionType type    = CompanionType::MarcoVeil;
     std::string name;
     bool     active       = false;
+    TacticalStance stance = TacticalStance::Follow;
+    Vector2  holdAnchor   = {0.0f, 0.0f};
 
     // AI state
     float    attackCooldown = 0.f;
@@ -91,6 +99,7 @@ struct Companion {
     // Reseta o contador de "vagas" de formacao entre partidas (restartRun) —
     // antes era um static de .cpp que nunca voltava a zero.
     static void resetSpawnIndex();
+    static const char* stanceName(TacticalStance s);
 
     void update(float dt, Vector2 playerPos, const std::vector<Enemy*>& nearbyEnemies);
     void render() const;

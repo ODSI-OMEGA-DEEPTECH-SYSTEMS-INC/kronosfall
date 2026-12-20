@@ -184,6 +184,11 @@ std::vector<GemPack> StoreClient::packs() const {
     return packs_;
 }
 
+std::vector<OnlineLeaderboardRow> StoreClient::dailyLeaderboard() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return dailyLeaderboard_;
+}
+
 std::string StoreClient::lastMessage() const {
     std::lock_guard<std::mutex> lk(mtx_);
     return msg_;
@@ -360,6 +365,71 @@ void StoreClient::buyGemsAsync(const std::string& packId) {
             }
         } else {
             setMsg(r.status == 0 ? "Backend offline" : "Falha ao iniciar pagamento");
+        }
+    });
+}
+
+void StoreClient::submitLeaderboardAsync(const std::string& date, int mode, int wave, int kills, int score) {
+    if (!logged_.load()) { setMsg("Faca login na loja primeiro"); return; }
+    std::string h = host, pre = apiPrefix, tok, d = date;
+    int p = port;
+    bool tls = useTls;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        tok = token_;
+    }
+    if (tok.empty()) { setMsg("Faca login na loja primeiro"); return; }
+    enqueueTask([this, h, p, tls, pre, tok, d, mode, wave, kills, score]() {
+        nlohmann::json payload = {
+            {"mode", mode},
+            {"wave", wave},
+            {"kills", kills},
+            {"score", score}
+        };
+        if (!d.empty()) payload["date"] = d;
+        HttpResponse r = HttpClient::post(h, p, pre + "/leaderboard", payload.dump(), tok, tls);
+        if (r.status == 200) {
+            setMsg("Score enviado ao ranking diario!");
+        } else {
+            setMsg(r.status == 0 ? "Backend offline" : "Falha ao enviar score");
+        }
+    });
+}
+
+void StoreClient::fetchDailyLeaderboardAsync(const std::string& date, int mode) {
+    std::string h = host, pre = apiPrefix, d;
+    for (char c : date) {
+        if ((c >= '0' && c <= '9') || c == '-') d.push_back(c);
+    }
+    int p = port;
+    bool tls = useTls;
+    enqueueTask([this, h, p, tls, pre, d, mode]() {
+        std::string path = pre + "/leaderboard/daily?mode=" + std::to_string(mode);
+        if (!d.empty()) path += "&date=" + d;
+        HttpResponse r = HttpClient::get(h, p, path, "", tls);
+        if (r.status == 200) {
+            std::vector<OnlineLeaderboardRow> rows;
+            nlohmann::json j = jParse(r.body);
+            auto arr = j.find("entries");
+            if (arr != j.end() && arr->is_array()) {
+                for (const auto& o : *arr) {
+                    if (!o.is_object()) continue;
+                    OnlineLeaderboardRow row;
+                    row.name  = jStr(o, "name");
+                    row.date  = jStr(o, "date");
+                    row.wave  = static_cast<int>(jNum(o, "wave"));
+                    row.kills = static_cast<int>(jNum(o, "kills"));
+                    row.score = static_cast<int>(jNum(o, "score"));
+                    rows.push_back(std::move(row));
+                }
+            }
+            {
+                std::lock_guard<std::mutex> lk(mtx_);
+                dailyLeaderboard_ = std::move(rows);
+            }
+            setMsg("Ranking diario carregado");
+        } else {
+            setMsg(r.status == 0 ? "Backend offline" : "Falha ao carregar ranking");
         }
     });
 }

@@ -1,5 +1,6 @@
 #include "DarkWorld.h"
 #include "SpriteGen.h"
+#include "UiFont.h"
 #include <cmath>
 #include <raylib.h>
 #include <raymath.h>
@@ -151,7 +152,7 @@ void DarkWorld::drawGravestone(Vector2 pos, float rot) {
     DrawCircleV({pos.x + 3, pos.y - 10}, 2.5f, ColorAlpha(moss, 0.5f));
 
     // "RIP" text
-    DrawText("RIP", (int)(pos.x - 9), (int)(pos.y - 22), 7, text_c);
+    UiFont::draw("RIP", (int)(pos.x - 9), (int)(pos.y - 22), 7, text_c);
     // Cross groove
     DrawLineEx({pos.x, pos.y - 14}, {pos.x, pos.y - 8}, 1.0f, stoneD);
     DrawLineEx({pos.x - 4, pos.y - 12}, {pos.x + 4, pos.y - 12}, 1.0f, stoneD);
@@ -295,7 +296,7 @@ void DarkWorld::drawCityBuilding(Vector2 pos, float w, float h, float time) {
     }
 
     // Graffiti at base
-    DrawText("KRONOSFALL", x + 4, (int)(pos.y - 14), 7, ColorAlpha({200, 0, 255, 255}, 0.5f));
+    UiFont::draw("KRONOSFALL", x + 4, (int)(pos.y - 14), 7, ColorAlpha({200, 0, 255, 255}, 0.5f));
 }
 
 void DarkWorld::drawSilo(Vector2 pos, float scale) {

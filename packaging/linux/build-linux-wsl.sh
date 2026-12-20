@@ -2,10 +2,10 @@
 # KRONOSFALL Linux x64 / SteamOS Release Builder (for WSL Ubuntu or native Linux).
 set -euo pipefail
 
-VERSION="${1:-1.1.0}"
+VERSION="${1:-2.0.0}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT_DIR="${2:-${REPO_ROOT}/dist}"
-BUILD_DIR="${REPO_ROOT}/build_linux"
+BUILD_DIR="${BUILD_DIR:-/tmp/kronosfall-build-linux}"
 STAGE_DIR="${OUT_DIR}/kronosfall-v${VERSION}-linux-x64"
 ARCHIVE="${OUT_DIR}/kronosfall-v${VERSION}-linux-x64.tar.gz"
 
@@ -36,7 +36,7 @@ RUN_TMP="$(mktemp -d)"
 trap 'rm -rf "${RUN_TMP}"' EXIT
 cp -r "${REPO_ROOT}/content" "${RUN_TMP}/content"
 cp -r "${REPO_ROOT}/resources" "${RUN_TMP}/resources"
-(cd "${RUN_TMP}" && "${BUILD_DIR}/darknet" --headless --autotest --test-seconds=30 --seed=7)
+(cd "${RUN_TMP}" && "${BUILD_DIR}/darknet" --headless --autotest --test-seconds=60 --seed=7)
 
 rm -rf "${STAGE_DIR}"
 mkdir -p "${STAGE_DIR}"

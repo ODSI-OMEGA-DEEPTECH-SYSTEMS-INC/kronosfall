@@ -132,6 +132,13 @@ public:
     void playBurst()         const;
     void playRicochet()      const;
 
+    // ── Spatial listener (world space) ────────────────────────────────────────
+    Vector2 listenerPos = {0.0f, 0.0f};
+    void setListenerPosition(Vector2 pos);
+    void playSpatial(Sound sfx, Vector2 worldPos, float baseVol, float maxDist = 900.0f) const;
+    void playExplosionAt(Vector2 worldPos, bool large = false) const;
+    void playHitAt(Vector2 worldPos) const;
+
     // ── New contextual play methods ───────────────────────────────────────────
     void playMeleeHit(bool isCrit = false) const;
     void playPlasmaShot()         const;

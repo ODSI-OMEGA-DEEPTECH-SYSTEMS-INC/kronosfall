@@ -150,6 +150,8 @@ Game::Game(bool headless_, int startPhaseOverride_) {
     }
     Loc::load("pt");
     storyActs = Loc::loadStoryActs();
+    contentMod.load("content/mods_balance.txt", "content/mods");
+    codex.load("saves/codex.txt");
     loadUserSettings();
     input.load();
     loadPhaseDefs();   // campanha vem de content/phases.txt (editavel sem recompilar)
@@ -179,6 +181,7 @@ Game::Game(bool headless_, int startPhaseOverride_) {
     buildOpenWorldScenery();
     setupZoneNPCs(p0.zone);
     activateZoneEnvironment(p0.zone);
+    destructibles.spawnForZone(safeZoneCenter, safeZoneRadius, owPhaseRadius, worldSeed);
 
     camera.offset   = {screenWidth / 2.0f, screenHeight / 2.0f};
     camera.target   = player.position;
@@ -210,6 +213,7 @@ Game::~Game() {
     if (headless) return;
 
     SteamIntegration::shutdown();
+    codex.save("saves/codex.txt");
     audio.shutdown();
 
     // Unload embedded glTF textures on m_carModel (Raylib 5.5 UnloadModel skips them).
@@ -246,6 +250,7 @@ Game::~Game() {
         m_grassMesh = Mesh{};
         m_grassMeshReady = false;
     }
+    unloadShadowMap();
     m_shWorldInst.reset();
     m_shWorld.reset();
     m_whiteTex.reset();
@@ -511,6 +516,7 @@ void Game::run() {
     bool menuMusicStarted = false;
     while (!WindowShouldClose() && !quitRequested) {
         SteamIntegration::runCallbacks();
+        input.pollInputMode();
         if (SteamIntegration::overlayActive()) {
             if (!inMainMenu && !paused) { paused = true; pausedBySteamOverlay = true; }
         } else if (pausedBySteamOverlay) {
@@ -1327,6 +1333,36 @@ void Game::drainLevelUps() {
 }
 
 void Game::checkCollisions(float dt) {
+    // Player projectiles vs destructible props (barrels, crates, barricades)
+    for (auto& proj : projectiles) {
+        if (!proj.active) continue;
+        std::vector<Vector2> blasts, crateDrops;
+        if (destructibles.damageAt(proj.position, proj.radius, proj.damage, blasts, crateDrops)) {
+            if (proj.pierceLeft > 0) --proj.pierceLeft;
+            else proj.active = false;
+            audio.playHitAt(proj.position);
+            for (const auto& bp : blasts) {
+                particles.spawnExplosion(bp, Color{255, 110, 20, 255}, 32);
+                audio.playExplosionAt(bp, true);
+                triggerShake(7.0f, 0.25f);
+                for (auto& e : enemies) {
+                    if (!e.isDead() && Vector2Distance(bp, e.position) <= 170.0f) {
+                        e.takeDamage(contentMod.barrelDamage);
+                        damageNumbers.push_back({e.position, contentMod.barrelDamage, ORANGE, 1.2f, "BOOM "});
+                    }
+                }
+            }
+            for (const auto& cp : crateDrops) {
+                items.push_back(Item::createCredits(cp, 80));
+                if (GetRandomValue(0, 1) == 0) {
+                    Item hp; hp.initFromType(ItemType::HealthPack); hp.position = cp;
+                    items.push_back(hp);
+                }
+                particles.spawnHit(cp, GOLD, 10);
+            }
+        }
+    }
+
     // Player projectiles vs enemies
     for (auto& proj : projectiles) {
         if (!proj.active) continue;
@@ -1349,11 +1385,11 @@ void Game::checkCollisions(float dt) {
                                 float vamp = player.getVampirism();
                                 if (vamp > 0.0f) player.heal(gdmg * vamp);
                                 particles.spawnHit(e.position, Color{255,120,0,255}, 12);
-                                audio.playHit();
+                                audio.playHitAt(e.position);
                             }
                         }
                         particles.spawnExplosion(proj.position, Color{255,140,0,255}, 35);
-                        audio.playExplosion();
+                        audio.playExplosionAt(proj.position, true);
                         triggerShake(6.0f, 0.25f);
                         hitStopTimer = 0.07f;
                         camPunch = std::max(camPunch, 0.07f);
@@ -1361,6 +1397,8 @@ void Game::checkCollisions(float dt) {
                     proj.active = false;
                 } else {
                     float pdmg = proj.damage;
+                    if (proj.socketMod == 4) pdmg *= 1.18f; // Incendiary bonus damage
+                    if (proj.socketMod == 3) enemy.empShockTimer = std::max(enemy.empShockTimer, 1.5f); // Cryo chill/shock
                     bool isCrit = player.consumePerfectDodgeBuff() ||
                                   (GetRandomValue(0, 99) < (int)(player.getCritChance() * 100.0f));
                     if (isCrit) pdmg *= 1.8f;
@@ -1382,9 +1420,32 @@ void Game::checkCollisions(float dt) {
                         }
                         if (arcs > 0) audio.playEMP();
                     }
-                    particles.spawnHit(enemy.position, isCrit ? Color{255,220,60,255} : Color{0,255,255,255}, isCrit ? 9 : 6);
-                    proj.active = false;
-                    audio.playHit();
+                    particles.spawnHit(enemy.position, isCrit ? Color{255,220,60,255} : proj.color, isCrit ? 9 : 6);
+                    if (proj.pierceLeft > 0) {
+                        --proj.pierceLeft;
+                        proj.position.x += proj.velocity.x * 0.04f;
+                        proj.position.y += proj.velocity.y * 0.04f;
+                    } else if (proj.ricochetLeft > 0) {
+                        bool bounced = false;
+                        float bestD = 260.0f;
+                        Vector2 bestPos = {0, 0};
+                        for (const auto& other : enemies) {
+                            if (&other == &enemy || other.isDead()) continue;
+                            float d = Vector2Distance(enemy.position, other.position);
+                            if (d < bestD) { bestD = d; bestPos = other.position; bounced = true; }
+                        }
+                        if (bounced) {
+                            --proj.ricochetLeft;
+                            Vector2 dir = Vector2Normalize(Vector2Subtract(bestPos, enemy.position));
+                            proj.velocity = Vector2Scale(dir, proj.speed);
+                            proj.position = Vector2Add(enemy.position, Vector2Scale(dir, enemy.radius + 10.0f));
+                        } else {
+                            proj.active = false;
+                        }
+                    } else {
+                        proj.active = false;
+                    }
+                    audio.playHitAt(enemy.position);
                     comboCount++;
                     comboTimer = 2.5f;
                     Color projDmgCol = isCrit ? Color{255,220,60,255} : (comboCount >= 5 ? Color{0,255,200,255} : Color{0,255,255,255});
@@ -1866,7 +1927,7 @@ int Game::batchSalvageLowTier() {
     int count = 0;
     int gained = 0;
     for (auto it = player.equipBag.begin(); it != player.equipBag.end();) {
-        if (it->tier <= 1 && it->upgradeLevel == 0 && it->affixCount == 0) {
+        if (!it->locked && it->tier <= 1 && it->upgradeLevel == 0 && it->affixCount == 0) {
             gained += it->salvageValue();
             it = player.equipBag.erase(it);
             ++count;

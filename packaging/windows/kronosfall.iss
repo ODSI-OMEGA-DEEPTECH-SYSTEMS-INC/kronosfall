@@ -1,8 +1,8 @@
 ; KRONOSFALL Windows Installer (Inno Setup 6)
-; Build via: ISCC.exe /DMyAppVersion=1.1.0 /DStageDir=... /DOutputDir=... packaging\windows\kronosfall.iss
+; Build via: ISCC.exe /DMyAppVersion=2.0.0 /DStageDir=... /DOutputDir=... packaging\windows\kronosfall.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.0"
+  #define MyAppVersion "2.0.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\..\dist\stage"

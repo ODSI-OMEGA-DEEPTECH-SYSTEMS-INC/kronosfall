@@ -1,0 +1,21 @@
+# KRONOSFALL Base Balance Configuration
+# Drop additional *.txt override files into content/mods/ to customize values.
+# Lines starting with '#' are comments. Unknown keys are safely ignored.
+
+# Multiplier for enemy maximum health [0.25 - 5.0]
+enemyHpScale = 1.0
+
+# Multiplier for enemy attack damage [0.25 - 5.0]
+enemyDmgScale = 1.0
+
+# Multiplier for loot drop chance / quantity [0.25 - 5.0]
+lootDropScale = 1.0
+
+# Multiplier for experience gained [0.25 - 5.0]
+xpGainScale = 1.0
+
+# Credit cost to reroll a weapon socket mod [10 - 50000]
+socketRerollCost = 220
+
+# Base explosion damage of hazard barrels [20.0 - 1000.0]
+barrelDamage = 140.0

@@ -1,4 +1,5 @@
 #include "InfernoZone.h"
+#include "UiFont.h"
 #include <raymath.h>
 #include <cmath>
 #include <algorithm>
@@ -348,9 +349,9 @@ void InfernoZoneSystem::renderAtmosphere(int screenW, int screenH) {
     // Inferno zone label
     float labelAlpha = 0.55f + 0.35f * std::sin(t * 1.2f);
     const char* label = "[ ZONA INFERNO ]";
-    int lw = MeasureText(label, 14);
-    DrawText(label, screenW/2 - lw/2, screenH - 36, 14,
-             ColorAlpha({255, 120, 0, 255}, labelAlpha));
+    int lw = UiFont::measure(label, 14);
+    UiFont::draw(label, screenW/2 - lw/2, screenH - 36, 14,
+                 ColorAlpha({255, 120, 0, 255}, labelAlpha));
 
     // Lava damage warning when player is in lava (flashing red)
     // (handled in update — just draw a red flash frame here if needed)

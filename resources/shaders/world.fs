@@ -12,9 +12,13 @@ in vec2 fragTexCoord;
 in vec4 fragColor;
 in vec3 fragNormal;
 in vec3 fragPosW;
+in vec4 fragPosLightSpace;
 
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;
+
+uniform sampler2D shadowMap;
+uniform int shadowMapEnabled;
 
 uniform vec3  lightDir;      // direction the light travels (from sun/moon into the scene)
 uniform vec3  lightColor;
@@ -54,6 +58,29 @@ float fbm2(vec2 p) {
     return v;
 }
 
+float calcShadowFactor(vec4 lsPos, vec3 N, vec3 L) {
+    if (shadowMapEnabled == 0 || lsPos.w <= 0.0001) return 1.0;
+    vec3 projCoords = lsPos.xyz / lsPos.w;
+    projCoords = projCoords * 0.5 + 0.5;
+    if (projCoords.z > 1.0 || projCoords.z < 0.0 ||
+        projCoords.x < 0.0 || projCoords.x > 1.0 ||
+        projCoords.y < 0.0 || projCoords.y > 1.0) {
+        return 1.0;
+    }
+    float currentDepth = projCoords.z;
+    float bias = max(0.004 * (1.0 - dot(N, L)), 0.0012);
+    ivec2 smSize = max(textureSize(shadowMap, 0), ivec2(1));
+    vec2 texelSize = 1.0 / vec2(smSize);
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; ++x) {
+        for (int y = -1; y <= 1; ++y) {
+            float pcfDepth = texture(shadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
+            shadow += (currentDepth - bias > pcfDepth) ? 0.0 : 1.0;
+        }
+    }
+    return shadow / 9.0;
+}
+
 void main() {
     vec4 base = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
 
@@ -82,7 +109,9 @@ void main() {
     float wet = clamp(wetness, 0.0, 1.0);
     float aoAmt = clamp(contactAO, 0.0, 1.0);
 
-    vec3 lit = base.rgb * (ambientColor + lightColor * lam * 0.95) * (1.0 + detail);
+    float shadow = calcShadowFactor(fragPosLightSpace, N, L);
+
+    vec3 lit = base.rgb * (ambientColor + lightColor * lam * 0.95 * shadow) * (1.0 + detail);
     if (base.a > 0.999) {
         // Rain wetness: slightly darken upward-facing opaque surfaces
         lit *= (1.0 - smoothstep(0.5, 0.95, N.y) * wet * 0.18);
@@ -102,7 +131,7 @@ void main() {
     // Mirrors the sun/moon on opaque material: adds "pop" to metal, sheet
     // metal and plates; rain wetness sharpens and boosts the highlight.
     float sp = pow(max(dot(N, H), 0.0), mix(26.0, 52.0, wet));
-    if (base.a > 0.999) lit += lightColor * sp * specularK * (1.0 + wet * 2.2) * lumi;
+    if (base.a > 0.999) lit += lightColor * sp * specularK * (1.0 + wet * 2.2) * lumi * shadow;
 
     // ── dynamic point lights (skills, explosions, portals, rare loot) ───────
     int nLights = min(numPointLights, 12);

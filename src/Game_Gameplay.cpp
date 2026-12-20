@@ -251,11 +251,27 @@ void Game::update(float dt) {
         }
     }
 
-    // World Map ([M]) pauses gameplay interaction cleanly while open
+    // World Map ([M]) and Codex ([N]) pause gameplay interaction cleanly while open
     if (showWorldMap) {
         updateWorldMap();
         audio.updateMusic(dt);
         return;
+    }
+    if (showCodex) {
+        updateCodexMenu();
+        audio.updateMusic(dt);
+        return;
+    }
+
+    // Spatial audio listener + destructible props + co-op ally bolt visuals
+    audio.setListenerPosition(player.position);
+    destructibles.update(dt);
+    for (auto it = allyBolts.begin(); it != allyBolts.end();) {
+        it->pos.x += it->vel.x * dt;
+        it->pos.y += it->vel.y * dt;
+        it->life -= dt;
+        if (it->life <= 0.0f) it = allyBolts.erase(it);
+        else ++it;
     }
 
     // Open-World dynamic events (Hack Terminal, Kronos Convoy, Elite Bounty)
@@ -743,6 +759,14 @@ void Game::update(float dt) {
                 triggerPlayerSpeech(Loc::tr("COOP_REVIVE", "REVIVIDO POR ALIADO!"), 2.5f);
             }
         }
+        for (const auto& ap : net.drainAllyProjectiles()) {
+            if (allyBolts.size() < 64) {
+                Color bc = { (unsigned char)((ap.col >> 16) & 0xFF),
+                             (unsigned char)((ap.col >> 8) & 0xFF),
+                             (unsigned char)(ap.col & 0xFF), 255 };
+                allyBolts.push_back({ { ap.x, ap.y }, { ap.vx, ap.vy }, bc, 0.9f });
+            }
+        }
 
         // Process incoming enemy deaths from network
         auto netDeaths = net.drainEnemyDeaths();
@@ -1205,6 +1229,10 @@ void Game::update(float dt) {
             entry.score = endgame.computeScore();
             entry.charClass = (int)player.charClass;
             EndgameManager::recordLeaderboardRun("saves/leaderboard.txt", entry);
+            if (store.loggedIn()) {
+                store.submitLeaderboardAsync(entry.date, entry.mode, entry.wave, entry.kills, entry.score);
+            }
+            codex.save("saves/codex.txt");
             showStoryBanner(Loc::tr("LEADERBOARD", "FIM DA ARENA"),
                             TextFormat("%s %d  |  %s %d",
                                 Loc::tr("ARENA_WAVE", "ONDA"), entry.wave,
@@ -1472,6 +1500,7 @@ void Game::update(float dt) {
                 achievements.onKill(totalKills);
                 achievements.onKillStreak(player.killStreak.count);
                 totalKillsEver++;
+                codex.recordKill(static_cast<int>(it->type));
                 if (endgame.isActive()) endgame.recordKill(it->isBoss());
                 if (openWorldMode) worldEvents.notifyTargetEnemyKilled(it->position);
 
@@ -1748,6 +1777,17 @@ void Game::handleInput(float dt) {
                 triggerPlayerSpeech("Precisa de arma equipada e créditos suficientes.", 2.2f);
             }
         }
+        // [G] Roll/apply elemental socket mod on currently equipped weapon
+        if (IsKeyPressed(KEY_G) && !craftingSystem.crafting && !player.equippedWeapon.isEmpty()
+            && player.credits >= contentMod.socketRerollCost) {
+            player.credits -= contentMod.socketRerollCost;
+            int nextMod = 1 + (static_cast<int>(player.equippedWeapon.socketMod) % 4);
+            player.equippedWeapon.socketMod = static_cast<WeaponSocket>(nextMod);
+            audio.playSkillUnlock();
+            particles.spawnLevelUp(player.position);
+            triggerPlayerSpeech(TextFormat("SOCKET: %s",
+                Equipment::socketName(player.equippedWeapon.socketMod)), 2.5f);
+        }
         {
             Vector2 vm = virtualizeMousePos(GetMousePosition());
             bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
@@ -1829,11 +1869,31 @@ void Game::handleInput(float dt) {
         return;
     }
 
-    // World Map toggle ([M])
+    // World Map toggle ([M]), Codex toggle ([N]), Loadout swap ([F1]), Squad stance ([T])
     if (input.isPressedOnce(Action::WorldMap) && !chatActive && !dialogOpen &&
-        !shopSystem.open && !craftingSystem.open && !showSkillTree) {
+        !shopSystem.open && !craftingSystem.open && !showSkillTree && !showCodex) {
         showWorldMap = !showWorldMap;
         return;
+    }
+    if (input.isPressedOnce(Action::Codex) && !chatActive && !dialogOpen &&
+        !shopSystem.open && !craftingSystem.open && !showSkillTree && !showWorldMap) {
+        showCodex = !showCodex;
+        codexCursor = 0;
+        return;
+    }
+    if (input.isPressedOnce(Action::LoadoutSwap) && !chatActive && !dialogOpen) {
+        player.swapLoadout();
+        audio.playPickup();
+        triggerPlayerSpeech(TextFormat("LOADOUT %d ATIVO", player.activeLoadout + 1), 1.8f);
+    }
+    if (input.isPressedOnce(Action::CompanionStance) && !chatActive && !dialogOpen) {
+        int next = (static_cast<int>(squadStance) + 1) % 3;
+        squadStance = static_cast<TacticalStance>(next);
+        for (auto& c : companions) {
+            c.stance = squadStance;
+            if (squadStance == TacticalStance::Hold) c.holdAnchor = player.position;
+        }
+        triggerPlayerSpeech(TextFormat("ESQUADRÃO: %s", Companion::stanceName(squadStance)), 2.0f);
     }
 
     // Co-op quick revive ([R] near a downed ally)

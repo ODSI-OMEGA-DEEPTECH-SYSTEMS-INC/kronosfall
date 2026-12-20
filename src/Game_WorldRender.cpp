@@ -719,6 +719,7 @@ void Game::renderWorld3D() {
 
     // Prepare light mask before drawing (uses screen-space projection of 3D lights)
     lightSystem.prepareMask3D(camera3D, screenWidth, screenHeight);
+    renderShadowPass();
 
     BeginTextureMode(gameTarget.get());
     {   // Ceu/horizonte com MATIZ PROPRIO por fase (skyColorFor): o ceu vermelho
@@ -2291,6 +2292,30 @@ void Game::renderWorld3D() {
                 float py = 14.0f + hy * 160.0f + sinf(t * 0.6f + i * 1.3f) * 14.0f;
                 DrawSphereEx({ px, py, pz }, 1.1f + hy * 1.3f, 4, 4, mc);
             }
+        }
+
+        // ── Destructible props (explosive barrels, crates, barricades) ───────
+        for (const auto& p : destructibles.props) {
+            if (p.destroyed) continue;
+            if (std::fabs(p.position.x - camera.target.x) > 1300 || std::fabs(p.position.y - camera.target.y) > 1300) continue;
+            Color flash = (p.hitFlash > 0.0f) ? WHITE : WHITE;
+            if (p.kind == PropKind::ExplosiveBarrel) {
+                Color body = (p.hitFlash > 0.0f) ? WHITE : Color{ 210, 40, 35, 255 };
+                DrawCylinderEx({ p.position.x, 0.0f, p.position.y }, { p.position.x, 26.0f, p.position.y }, 11.0f, 11.0f, 10, body);
+                DrawCylinderEx({ p.position.x, 10.0f, p.position.y }, { p.position.x, 16.0f, p.position.y }, 11.6f, 11.6f, 10, GOLD);
+            } else if (p.kind == PropKind::SupplyCrate) {
+                Color wood = (p.hitFlash > 0.0f) ? WHITE : Color{ 165, 118, 62, 255 };
+                DrawCube({ p.position.x, 11.0f, p.position.y }, 22.0f, 22.0f, 22.0f, wood);
+                DrawCubeWires({ p.position.x, 11.0f, p.position.y }, 22.2f, 22.2f, 22.2f, Color{ 90, 60, 28, 255 });
+            } else {
+                Color conc = (p.hitFlash > 0.0f) ? WHITE : Color{ 125, 130, 138, 255 };
+                DrawCube({ p.position.x, 10.0f, p.position.y }, 38.0f, 20.0f, 14.0f, conc);
+            }
+            (void)flash;
+        }
+        // Co-op incoming ally projectiles (visual bolts)
+        for (const auto& ab : allyBolts) {
+            DrawSphereEx({ ab.pos.x, 14.0f, ab.pos.y }, 5.0f, 6, 6, ab.col);
         }
 
         // ── FX em 3D (com PROFUNDIDADE/OCLUSÃO): projéteis e feixes de loot ──

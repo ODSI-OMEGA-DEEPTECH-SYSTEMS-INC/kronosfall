@@ -19,6 +19,15 @@ void Companion::resetSpawnIndex() {
     s_companionSpawnIndex = 0;
 }
 
+const char* Companion::stanceName(TacticalStance s) {
+    switch (s) {
+        case TacticalStance::Follow:     return "SEGUIR";
+        case TacticalStance::Hold:       return "DEFENDER";
+        case TacticalStance::Aggressive: return "AGRESSIVO";
+        default:                         return "SEGUIR";
+    }
+}
+
 // ─── Constructor ─────────────────────────────────────────────────────────────
 
 Companion::Companion(CompanionType t) : type(t) {
@@ -156,9 +165,20 @@ void Companion::update(float dt, Vector2 playerPos, const std::vector<Enemy*>& n
         emote(idle[GetRandomValue(0,3)], 2.0f);
     }
 
+    // Resolve tactical stance anchor and temporary aggressive speed boost.
+    Vector2 anchor = playerPos;
+    float baseSpeed = speed;
+    if (stance == TacticalStance::Hold) {
+        anchor = holdAnchor;
+    } else if (stance == TacticalStance::Aggressive) {
+        speed = baseSpeed * 1.15f;
+        Enemy* aggroTarget = findNearestEnemy(nearbyEnemies, 520.0f);
+        if (aggroTarget) anchor = aggroTarget->position;
+    }
+
     // HP baixo -> recua para perto do player
     if (health < maxHealth * 0.25f && alerted) {
-        retreatTo(dt, playerPos);
+        retreatTo(dt, (stance == TacticalStance::Hold) ? holdAnchor : playerPos);
         if (GetRandomValue(0, 400) == 0) emote("Preciso recuar!");
         // ainda pode atirar de longe se for atirador
         if (type == CompanionType::MarcoVeil || type == CompanionType::Sniper) {
@@ -170,20 +190,22 @@ void Companion::update(float dt, Vector2 playerPos, const std::vector<Enemy*>& n
             }
         }
         if (shootCooldown > 0.f) shootCooldown -= dt;
+        speed = baseSpeed;
         // animacao proporcional ao movimento (nao desliza parado)
         walkTimer += Vector2Distance(position, posBefore) * 0.12f;
         return;
     }
 
     switch (type) {
-        case CompanionType::MarcoVeil: updateMarcoVeil(dt, playerPos, nearbyEnemies); break;
-        case CompanionType::Steel:     updateSteel    (dt, playerPos, nearbyEnemies); break;
-        case CompanionType::Rex:       updateRex      (dt, playerPos, nearbyEnemies); break;
-        case CompanionType::Guardian:  updateGuardian (dt, playerPos, nearbyEnemies); break;
-        case CompanionType::Sniper:    updateSniper   (dt, playerPos, nearbyEnemies); break;
-        case CompanionType::Healer:    updateHealer   (dt, playerPos, nearbyEnemies); break;
-        case CompanionType::LootDrone: updateLootDrone(dt, playerPos, nearbyEnemies); break;
+        case CompanionType::MarcoVeil: updateMarcoVeil(dt, anchor, nearbyEnemies); break;
+        case CompanionType::Steel:     updateSteel    (dt, anchor, nearbyEnemies); break;
+        case CompanionType::Rex:       updateRex      (dt, anchor, nearbyEnemies); break;
+        case CompanionType::Guardian:  updateGuardian (dt, anchor, nearbyEnemies); break;
+        case CompanionType::Sniper:    updateSniper   (dt, anchor, nearbyEnemies); break;
+        case CompanionType::Healer:    updateHealer   (dt, anchor, nearbyEnemies); break;
+        case CompanionType::LootDrone: updateLootDrone(dt, anchor, nearbyEnemies); break;
     }
+    speed = baseSpeed;
     // Animacao de passo sincronizada com distancia real percorrida. Antes walkTimer
     // subia o tempo todo, entao as pernas animavam mesmo quando o companion estava
     // parado — isso é o "deslizamento" que o jogador enxerga.

@@ -1728,6 +1728,39 @@ void AudioManager::playThunder()                const { if (!initialized) return
 void AudioManager::playCritHit()                const { if (!initialized) return; PlaySound(sfxCritHit); }
 void AudioManager::playBossPhase()              const { if (!initialized) return; PlaySound(sfxBossPhase); }
 
+// ── Spatial audio (3D distance attenuation + stereo pan) ──────────────────────
+
+void AudioManager::setListenerPosition(Vector2 pos) {
+    listenerPos = pos;
+}
+
+void AudioManager::playSpatial(Sound sfx, Vector2 worldPos, float baseVol, float maxDist) const {
+    if (!initialized || !sfx.stream.buffer || !allSoundOn || maxDist <= 0.0f) return;
+    float dx = worldPos.x - listenerPos.x;
+    float dy = worldPos.y - listenerPos.y;
+    float dist = std::sqrt(dx * dx + dy * dy);
+    if (dist >= maxDist) return;
+    float att = 1.0f - dist / maxDist;
+    att *= att;
+    // raylib 5.5 SetSoundPan uses 0.0=right, 0.5=center, 1.0=left.
+    float pan = 0.5f - (dx / maxDist) * 0.45f;
+    if (pan < 0.10f) pan = 0.10f;
+    else if (pan > 0.90f) pan = 0.90f;
+    Sound s = sfx;
+    SetSoundVolume(s, baseVol * sfxVolume * att);
+    SetSoundPan(s, pan);
+    PlaySound(s);
+}
+
+void AudioManager::playExplosionAt(Vector2 worldPos, bool large) const {
+    if (large) playSpatial(sfxExplosionBig, worldPos, 0.95f, 1200.0f);
+    else       playSpatial(sfxExplosion,    worldPos, 0.82f,  900.0f);
+}
+
+void AudioManager::playHitAt(Vector2 worldPos) const {
+    playSpatial(sfxHit, worldPos, 0.72f, 900.0f);
+}
+
 // ── Ambient helpers ───────────────────────────────────────────────────────────
 
 Sound AudioManager::makeAmbientWind() {

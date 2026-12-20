@@ -13,6 +13,28 @@ Projectile::Projectile(Vector2 start, Vector2 direction, float dmg, float rng,
     }
 }
 
+void Projectile::applySocket(int mod) {
+    socketMod = (mod >= 1 && mod <= 4) ? mod : 0;
+    pierceLeft = 0;
+    ricochetLeft = 0;
+    switch (socketMod) {
+        case 1: // Piercing
+            pierceLeft = 2;
+            break;
+        case 2: // Ricochet
+            ricochetLeft = 2;
+            break;
+        case 3: // Cryo
+            color = {110, 235, 255, 255};
+            break;
+        case 4: // Incendiary
+            color = {255, 115, 35, 255};
+            break;
+        default:
+            break;
+    }
+}
+
 void Projectile::update(float dt) {
     Vector2 delta = Vector2Scale(velocity, dt);
     position = Vector2Add(position, delta);

@@ -164,6 +164,7 @@ void NetClient::shutdown() {
     enemyHpIn_.clear();
     worldEventIn_.clear();
     reviveIn_.clear();
+    allyProjIn_.clear();
 }
 
 void NetClient::sendState(float x, float y, int charClass, int facing, bool moving, bool downed) {
@@ -189,6 +190,8 @@ void NetClient::sendWorldEvent(int, float, float, float, bool) {}
 std::vector<NetWorldEventSync> NetClient::drainWorldEvents() { return {}; }
 void NetClient::sendRevive(const std::string&) {}
 std::vector<NetReviveEvent> NetClient::drainRevives() { return {}; }
+void NetClient::sendAllyProjectile(float, float, float, float, uint32_t) {}
+std::vector<NetAllyProjectile> NetClient::drainAllyProjectiles() { return {}; }
 void NetClient::poll(float) {}
 void NetClient::netThreadMain() {}
 
@@ -505,6 +508,7 @@ void NetClient::shutdown() {
     enemyHpIn_.clear();
     worldEventIn_.clear();
     reviveIn_.clear();
+    allyProjIn_.clear();
 }
 
 void NetClient::sendState(float x, float y, int charClass, int facing, bool moving, bool downed) {
@@ -634,6 +638,27 @@ std::vector<NetReviveEvent> NetClient::drainRevives() {
     std::lock_guard<std::mutex> lk(mtx_);
     std::vector<NetReviveEvent> out(reviveIn_.begin(), reviveIn_.end());
     reviveIn_.clear();
+    return out;
+}
+
+void NetClient::sendAllyProjectile(float x, float y, float vx, float vy, uint32_t col) {
+    if (!enabled) return;
+    nlohmann::json j = {
+        {"t", "proj"},
+        {"x", std::round(x * 10.0f) / 10.0f},
+        {"y", std::round(y * 10.0f) / 10.0f},
+        {"vx", std::round(vx * 10.0f) / 10.0f},
+        {"vy", std::round(vy * 10.0f) / 10.0f},
+        {"col", col & 0xFFFFFFu}
+    };
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (outQueue_.size() < MAX_OUT_QUEUE) outQueue_.push_back(j.dump());
+}
+
+std::vector<NetAllyProjectile> NetClient::drainAllyProjectiles() {
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::vector<NetAllyProjectile> out(allyProjIn_.begin(), allyProjIn_.end());
+    allyProjIn_.clear();
     return out;
 }
 
@@ -937,6 +962,24 @@ void NetClient::netThreadMain() {
                                     reviveIn_.push_back(NetReviveEvent{ fromId, targetId });
                                     if (reviveIn_.size() > 32) reviveIn_.pop_front();
                                 }
+                            }
+                        } else if (tt == "proj") {
+                            std::string fromId;
+                            double xd = 0, yd = 0, vxd = 0, vyd = 0, cold = 0x00EBFF;
+                            if (jsonIdString(j, "from", fromId) && fromId != myId) {
+                                jsonNumber(j, "x", xd);
+                                jsonNumber(j, "y", yd);
+                                jsonNumber(j, "vx", vxd);
+                                jsonNumber(j, "vy", vyd);
+                                jsonNumber(j, "col", cold);
+                                uint32_t col = (cold >= 0.0 && cold <= 16777215.0)
+                                                   ? static_cast<uint32_t>(cold)
+                                                   : 0x00EBFFu;
+                                std::lock_guard<std::mutex> lk(mtx_);
+                                allyProjIn_.push_back(NetAllyProjectile{
+                                    fromId, (float)xd, (float)yd, (float)vxd, (float)vyd, col
+                                });
+                                if (allyProjIn_.size() > 128) allyProjIn_.pop_front();
                             }
                         }
                     }

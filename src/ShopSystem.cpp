@@ -346,8 +346,10 @@ void ShopSystem::render(int playerCredits, int screenW, int screenH) const {
                 UiFont::draw(TextFormat("DEF:   +%.0f%%", eq.secondary),detX+12, sy, 13, {100,200,255,255}); sy+=18;
             } else { // Implant
                 UiFont::draw(TextFormat("VEL:   +%.0f",  eq.primary),   detX+12, sy, 13, {255,100,255,255}); sy+=18;
-                if (eq.secondary > 0.0f)
-                    UiFont::draw(TextFormat("XP x%.1f", eq.secondary),  detX+12, sy, 13, {255,220,80,255}); sy+=18;
+                if (eq.secondary > 0.0f) {
+                    UiFont::draw(TextFormat("XP x%.1f", eq.secondary),  detX+12, sy, 13, {255,220,80,255});
+                }
+                sy += 18;
             }
         } else if (sel.isCosmetic) {
             UiFont::draw("EFEITO: COSMETICO", detX+12, detY+80, 13, C_gold);
