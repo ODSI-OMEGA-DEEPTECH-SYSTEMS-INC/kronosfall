@@ -20,6 +20,12 @@ struct KillStreak {
     float resetTimer = 0.0f;
 };
 
+struct DashGhost {
+    Vector2 pos;
+    float   alpha;
+    float   facing;
+};
+
 enum class EvolutionPath {
     None = 0,
     CyborgSoldier,
@@ -150,6 +156,15 @@ public:
     int      skillPoints = 0;   // 1 por level-up (capped at PERK_COUNT); gasta na arvore (tecla X)
     uint32_t perkMask    = 0;   // bits dos perks comprados (SkillTree::bit)
     float    iFramesTimer = 0.0f; // brief invulnerability after taking a hit
+    float    dashTimer = 0.0f;
+    float    dashCooldown = 0.0f;
+    float    dashDuration = 0.18f;
+    float    dashSpeed = 640.0f;
+    Vector2  dashDir = {1.0f, 0.0f};
+    float    perfectDodgeBuffTimer = 0.0f;
+    std::vector<DashGhost> dashGhosts;
+    bool     triggerDash(Vector2 dir, bool inDanger = false);
+    bool     consumePerfectDodgeBuff();
     float    cdEvoMult    = 1.0f; // cooldown reductions from evolution levels (persisted V8)
     float    cdFusionMult = 1.0f; // cooldown reductions from PlasmaCell fusion (persisted V8)
     bool     hasCosmeticColor = false; // for quick access / persistence
@@ -225,6 +240,7 @@ private:
     float baseAttackDamage = 25.0f;
     float baseAttackRange  = 90.0f;
     float baseDefense      = 8.0f;   // defesa base da classe (armadura soma por cima)
+    float dashGhostTimer   = 0.0f;
 
     std::vector<float> baseSkillDamage;  // dano base das skills (p/ aplicar skillPower idempotente)
     std::vector<float> baseSkillRange;    // alcance base das skills (perks recomputam dos originais)

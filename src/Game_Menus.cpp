@@ -174,12 +174,16 @@ void Game::drawMainMenu() const {
     };
 
     if (hasSave) {
-        drawMenuBtn(cy - 2,  "ENTER", "Continuar partida salva", true);
-        drawMenuBtn(cy + 44, "N",     "Novo jogo",               false);
-        drawMenuBtn(cy + 90, "ESC",   "Sair",                    false);
+        drawMenuBtn(cy - 2,  "ENTER", Loc::tr("menu.continue", "Continuar partida salva"), true);
+        drawMenuBtn(cy + 44, "N",     Loc::tr("menu.new_game", "Novo jogo"),               false);
+        drawMenuBtn(cy + 90, "ESC",   Loc::tr("menu.quit", "Sair"),                        false);
     } else {
-        drawMenuBtn(cy + 20,  "ENTER", "Iniciar novo jogo",      true);
-        drawMenuBtn(cy + 66,  "ESC",   "Sair",                   false);
+        drawMenuBtn(cy + 20,  "ENTER", Loc::tr("menu.new_game", "Iniciar novo jogo"),      true);
+        drawMenuBtn(cy + 66,  "ESC",   Loc::tr("menu.quit", "Sair"),                       false);
+    }
+    {
+        const char* mh = "[S] Slots de Save    [F10 / O] Configurações";
+        UiFont::draw(mh, cx - UiFont::measure(mh, 13) / 2, cy + 140, 13, ColorAlpha({0, 235, 255, 255}, 0.78f));
     }
 
     // ── Rodape: chips de recursos (sem sobreposicao de largura) ─────────────
@@ -209,13 +213,13 @@ void Game::drawPauseMenu() const {
     float tp = 0.9f + 0.1f * std::sin((float)GetTime() * 1.6f);
 
     // Titulo embracado ([ PAUSADO ]) com sublinha neon
-    const char* title = "PAUSADO";
+    const char* title = Loc::tr("pause.title", "PAUSADO");
     int tFont = 44;
-    int tw = MeasureText(title, tFont);
+    int tw = UiFont::measure(title, tFont);
     int txc = cx - tw / 2;
     int ty0 = screenHeight / 2 - 214;
-    DrawText(title, txc + 3, ty0 + 3, tFont, ColorAlpha({0,140,255,255}, 0.25f));
-    DrawText(title, txc,     ty0,     tFont, ColorAlpha({0,235,255,255}, tp));
+    UiFont::draw(title, txc + 3, ty0 + 3, tFont, ColorAlpha({0,140,255,255}, 0.25f));
+    UiFont::draw(title, txc,     ty0,     tFont, ColorAlpha({0,235,255,255}, tp));
     int bl = tw / 2 + 16;
     DrawLine(cx - bl, ty0 - 8, cx + bl, ty0 - 8, ColorAlpha({0,235,255,255}, 0.3f));
     DrawLine(cx - bl - 8, ty0 - 14, cx - bl, ty0 - 6, ColorAlpha({0,235,255,255}, 0.6f));
@@ -267,8 +271,8 @@ void Game::drawPauseMenu() const {
         if (hov) DrawText("»", cx - pbw/2 + 12, y + 5, 19, opts[i].col);
     }
 
-    DrawText("Setas/Mouse  -  ENTER/Clique confirma  -  ESC continua",
-             cx - 210, pnlTop + pnlH + 8, 13, ColorAlpha(WHITE, 0.5f));
+    DrawText("Setas/Mouse - ENTER confirma - F10 Configurações - ESC continua",
+             cx - 235, pnlTop + pnlH + 8, 13, ColorAlpha(WHITE, 0.55f));
 }
 
 // ─── Level Up / Evolution System ─────────────────────────────────────────────

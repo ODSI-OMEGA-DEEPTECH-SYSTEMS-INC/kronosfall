@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build Windows x64 Release & Publish
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure (raylib 5.5 via FetchContent)
+        run: cmake -B build -A x64
+
+      - name: Build Release (darknet + darknet_tests)
+        run: cmake --build build --config Release --target darknet darknet_tests
+
+      - name: Run Unit Tests (doctest)
+        run: build\Release\darknet_tests.exe
+
+      - name: Package Windows Release ZIP
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "kronosfall-pkg"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+
+          Copy-Item "build\Release\darknet.exe" -Destination $stage
+          Copy-Item "content" -Destination (Join-Path $stage "content") -Recurse
+          Copy-Item "resources" -Destination (Join-Path $stage "resources") -Recurse
+          Copy-Item "README.md" -Destination $stage
+          Copy-Item "LICENSE" -Destination $stage
+
+          $zipName = "kronosfall-${{ github.ref_name }}-win64.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zipName -Force
+          Get-Item $zipName | Select-Object Name, Length
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: kronosfall-${{ github.ref_name }}-win64.zip
+          generate_release_notes: true

@@ -1982,6 +1982,42 @@ void Game::renderWorld3D() {
         drawVoxel(1000 + (int)player.charClass * 1000 + player.visualSignature(),
                   player.position, 0.0f, player.walkAnimTimer, pMoving);
 
+        // Dash ghost afterimages (Hades-style trail)
+        for (const auto& g : player.dashGhosts) {
+            Color gc = ColorAlpha({0, 235, 255, 255}, g.alpha * 0.45f);
+            DrawCubeV({g.pos.x, 18.0f, g.pos.y}, {18.0f, 34.0f, 12.0f}, gc);
+        }
+
+        // Premium Cosmetics (3D): Neon Skin, Dragon Skin, and Pet Drone
+        if (player.skinNeon) {
+            float np = 0.6f + 0.4f * std::sin((float)GetTime() * 5.0f);
+            DrawCylinderWiresEx({player.position.x, 2.0f, player.position.y},
+                                {player.position.x, 6.0f + np * 4.0f, player.position.y},
+                                player.radius + 10.0f, player.radius + 14.0f, 16,
+                                ColorAlpha({0, 255, 210, 255}, 0.55f + 0.35f * np));
+        }
+        if (player.skinDragon) {
+            float gt = (float)GetTime();
+            for (int ei = 0; ei < 4; ++ei) {
+                float a = gt * 2.8f + ei * 1.5708f;
+                float ry = 8.0f + std::fmod(gt * 28.0f + ei * 11.0f, 38.0f);
+                Vector3 ep = { player.position.x + std::cos(a) * 20.0f, ry,
+                               player.position.y + std::sin(a) * 20.0f };
+                DrawSphereEx(ep, 3.0f, 6, 6, (ei % 2 == 0) ? Color{255, 110, 20, 230} : Color{255, 210, 60, 220});
+            }
+        }
+        if (player.petDrone) {
+            float bob = 42.0f + std::sin((float)GetTime() * 4.5f) * 5.0f;
+            Vector3 dp = { petDronePos.x, bob, petDronePos.y };
+            DrawSphereEx(dp, 8.0f, 8, 8, {30, 50, 80, 255});
+            DrawCylinderWiresEx({dp.x, dp.y - 2.0f, dp.z}, {dp.x, dp.y + 2.0f, dp.z},
+                                11.0f, 11.0f, 12, Color{0, 235, 255, 255});
+            DrawLine3D(dp, {dp.x, 0.5f, dp.z}, ColorAlpha({0, 235, 255, 255}, 0.35f));
+        }
+
+        // Open-World dynamic event 3D beacon / terminal pylon
+        if (openWorldMode) worldEvents.render3D();
+
         // ── PICARETA: golpe animado quando minerando um nó perto ──
         if (mineFxIdx >= 0 && mineFxIdx < (int)resourceNodes.size() && !resourceNodes[mineFxIdx].depleted) {
             const auto& mn = resourceNodes[mineFxIdx];
@@ -2458,18 +2494,23 @@ void Game::renderWorld3D() {
         }
     }
 
-    // NPCs (Nomes e Tags de Quest)
+    // NPCs (Nomes e Tags de Quest) — clipped outside top HUD safe zones
     for (auto& n : npcs) {
         Vector2 feetS;
         if (!projVisible(n.position, 0.0f, feetS, 100.0f)) continue;
-        DrawText(n.name.c_str(), (int)feetS.x - (int)n.name.size() * 4, (int)feetS.y + 12, 14, WHITE);
+        bool inTopHud = (feetS.y < 126.0f && (feetS.x < 520.0f || feetS.x > screenWidth - 280.0f));
+        if (!inTopHud) {
+            UiFont::draw(n.name.c_str(), (int)feetS.x - UiFont::measure(n.name.c_str(), 14) / 2,
+                         (int)feetS.y + 12, 14, WHITE);
+        }
 
+        Vector2 headS = proj(n.position, 48.0f);
+        bool headInHud = (headS.y < 126.0f && (headS.x < 520.0f || headS.x > screenWidth - 280.0f));
+        if (headInHud) continue;
         if (n.hasQuest) {
-            Vector2 headS = proj(n.position, 48.0f);
-            DrawText("!", (int)headS.x - 4, (int)headS.y - 12, 28, GOLD);
+            UiFont::draw("!", (int)headS.x - 4, (int)headS.y - 12, 26, GOLD);
         } else if (n.hasNewDialogue && n.dialogues.size() > 0) {
-            Vector2 headS = proj(n.position, 50.0f);
-            DrawText("!", (int)headS.x + 6, (int)headS.y - 14, 20, Color{255, 220, 0, 255});
+            UiFont::draw("!", (int)headS.x + 6, (int)headS.y - 14, 20, Color{255, 220, 0, 255});
         }
     }
 
@@ -2557,6 +2598,7 @@ void Game::renderWorld3D() {
             int bx = (int)vm.x + 18, by = (int)vm.y + 12;
             if (bx + boxW > screenWidth)  bx = (int)vm.x - boxW - 12;
             if (by + boxH > screenHeight) by = screenHeight - boxH - 4;
+            if (by < 32) by = 32;
             DrawRectangleRounded({(float)bx,(float)by,(float)boxW,(float)boxH}, 0.12f, 5, ColorAlpha(Color{8,12,22,255}, 0.95f));
             DrawRectangleLinesEx({(float)bx,(float)by,(float)boxW,(float)boxH}, 1.5f, hCol);
             DrawText(hTitle.c_str(), bx + padX, by + padY, 16, hCol);

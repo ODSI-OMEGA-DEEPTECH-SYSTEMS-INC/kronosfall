@@ -34,6 +34,9 @@ enum class Action {
     
     // Debug
     ToggleBot, CycleZone, InfernoWarp,
+
+    // Mobility / Combat Dash
+    Dash,
     
     COUNT
 };
@@ -66,6 +69,50 @@ public:
     void unbind(Action action, bool isAlt = false) {
         if (isAlt) bindings[(int)action].alt = 0;
         else bindings[(int)action].key = 0;
+    }
+
+    void resetDefaults() { loadDefaults(); }
+
+    int getPrimary(Action a) const { return bindings[(int)a].key; }
+    int getAlt(Action a) const { return bindings[(int)a].alt; }
+
+    static const char* actionLabel(Action a) {
+        switch (a) {
+            case Action::MoveUp:            return "Move Up";
+            case Action::MoveDown:          return "Move Down";
+            case Action::MoveLeft:          return "Move Left";
+            case Action::MoveRight:         return "Move Right";
+            case Action::Sprint:            return "Sprint";
+            case Action::Jump:              return "Jump";
+            case Action::Skill1:            return "Skill 1 (Laser)";
+            case Action::Skill2:            return "Skill 2 (EMP)";
+            case Action::Skill3:            return "Skill 3 (Grenade)";
+            case Action::Skill4:            return "Skill 4 (Overload)";
+            case Action::Skill5:            return "Skill 5 (Barrier)";
+            case Action::Skill6:            return "Skill 6 (Volley)";
+            case Action::Interact:          return "Interact";
+            case Action::NavUp:             return "Menu Up";
+            case Action::NavDown:           return "Menu Down";
+            case Action::NavLeft:           return "Menu Left";
+            case Action::NavRight:          return "Menu Right";
+            case Action::NavSelect:         return "Menu Select";
+            case Action::NavCancel:         return "Menu Cancel";
+            case Action::Inventory:         return "Inventory";
+            case Action::Equipment:         return "Equipment";
+            case Action::QuestLog:          return "Quest Log";
+            case Action::SkillTree:         return "Skill Tree";
+            case Action::Crafting:          return "Crafting";
+            case Action::Shop:              return "Shop";
+            case Action::Map:               return "Map";
+            case Action::Pause:             return "Pause";
+            case Action::Settings:          return "Settings";
+            case Action::RTSSelectModifier: return "RTS Select";
+            case Action::ToggleBot:         return "Toggle Bot";
+            case Action::CycleZone:         return "Cycle Zone";
+            case Action::InfernoWarp:       return "Inferno Warp";
+            case Action::Dash:              return "Dash / Dodge";
+            default:                        return "Unknown";
+        }
     }
 
     // Get display name for key
@@ -125,7 +172,7 @@ public:
             "NavUp", "NavDown", "NavLeft", "NavRight", "NavSelect", "NavCancel",
             "Inventory", "Equipment", "QuestLog", "SkillTree", "Crafting", "Shop",
             "Map", "Pause", "Settings", "RTSSelectModifier",
-            "ToggleBot", "CycleZone", "InfernoWarp"
+            "ToggleBot", "CycleZone", "InfernoWarp", "Dash"
         };
         for (int i = 0; i < (int)Action::COUNT; ++i) {
             const auto& b = bindings[i];
@@ -142,7 +189,7 @@ public:
             "NavUp", "NavDown", "NavLeft", "NavRight", "NavSelect", "NavCancel",
             "Inventory", "Equipment", "QuestLog", "SkillTree", "Crafting", "Shop",
             "Map", "Pause", "Settings", "RTSSelectModifier",
-            "ToggleBot", "CycleZone", "InfernoWarp"
+            "ToggleBot", "CycleZone", "InfernoWarp", "Dash"
         };
         for (int i = 0; i < (int)Action::COUNT; ++i) {
             auto itP = in.find(actionNames[i] + "_primary");
@@ -189,6 +236,8 @@ private:
     KeyBinding bindings[(int)Action::COUNT]{};
 
     void loadDefaults() {
+        for (auto& b : bindings) b = {};
+
         // Movement
         bind(Action::MoveUp,    KEY_W);
         bind(Action::MoveDown,  KEY_S);
@@ -236,5 +285,9 @@ private:
         bind(Action::ToggleBot, KEY_F12);
         bind(Action::CycleZone, KEY_P);
         bind(Action::InfernoWarp, KEY_F9);
+
+        // Mobility / Combat Dash
+        bind(Action::Dash, KEY_LEFT_CONTROL);
+        bind(Action::Dash, KEY_V, true);
     }
 };

@@ -40,6 +40,10 @@ add_executable(darknet
     src/Game_HUD.cpp
     src/Game_Bot.cpp
     src/Game_SkillTree.cpp
+    src/Game_Settings.cpp
+    src/Loc.cpp
+    src/UiFont.cpp
+    src/WorldEvent.cpp
     src/SkillTree.cpp
     src/SpriteExtrude.cpp
     src/Player.cpp
@@ -85,6 +89,11 @@ if (USE_STEAMWORKS)
 endif()
 
 if (WIN32)
+    # MSVC rc.exe embeds the Windows icon + VERSIONINFO cleanly.
+    # MinGW windres via CMake fails when the source path contains spaces.
+    if (MSVC AND EXISTS "${CMAKE_SOURCE_DIR}/resources/kronosfall.rc")
+        target_sources(darknet PRIVATE resources/kronosfall.rc)
+    endif()
     target_link_libraries(darknet PRIVATE winmm ws2_32 winhttp shell32 bcrypt)
 endif()
 
@@ -117,6 +126,8 @@ add_executable(darknet_tests
     src/TutorialSystem.cpp
     src/ShopSystem.cpp
     src/AudioManager.cpp
+    src/Loc.cpp
+    src/WorldEvent.cpp
     integration/steam/SteamIntegration.cpp
 )
 target_include_directories(darknet_tests PRIVATE src third_party integration/steam)

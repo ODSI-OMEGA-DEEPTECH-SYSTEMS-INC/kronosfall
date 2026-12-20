@@ -217,6 +217,7 @@ void Game::activateZoneEnvironment(ZoneID dest) {
     if (dest == ZoneID::KronosNexus && !finalBossSpawned && !gameWon) {
         spawnFinalBoss();
     }
+    triggerStoryActForPhase(owPhase);
 }
 
 void Game::advanceOpenWorldPhase() {

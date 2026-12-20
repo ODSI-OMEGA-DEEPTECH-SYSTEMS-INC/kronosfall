@@ -57,6 +57,8 @@ struct CraftingSystem {
     std::vector<int> getFilteredIndices() const;
 
     static int countMaterial(const std::vector<Item>& bag, ItemType t);
+    static int rerollCost(const Equipment& eq);
+    static bool rerollEquipment(Equipment& eq, int& playerCredits);
     static Equipment findCraftedEquipById(const std::string& id);
     static Equipment findCraftedEquipByName(const std::string& name);
     bool canCraft(const std::vector<Item>& bag, int recipeIdx) const;

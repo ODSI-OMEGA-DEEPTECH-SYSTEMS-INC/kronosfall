@@ -1,0 +1,84 @@
+# KRONOSFALL - Localization (PT-BR)
+# Encoding: UTF-8 (no BOM) | Format: key=value
+
+# Main Menu
+menu.continue=Continuar
+menu.new_game=Novo Jogo
+menu.save_slots=Saves
+menu.settings=Configurações
+menu.quit=Sair
+menu.tagline=A última falha no sistema de KRONOS
+
+# Pause Menu
+pause.title=PAUSA
+pause.resume=Retomar
+pause.settings=Configurações
+pause.restart=Reiniciar Fase
+pause.main_menu=Menu Principal
+pause.quit=Sair do Jogo
+
+# Settings
+settings.title=CONFIGURAÇÕES
+settings.tab_audio=Áudio
+settings.tab_controls=Controles
+settings.master=Volume Geral
+settings.music=Música
+settings.sfx=Efeitos
+settings.voice=Vozes
+settings.language=Idioma
+settings.reset=Restaurar Padrões
+settings.press_key=Pressione uma tecla...
+settings.close=Fechar
+
+# Save Slots
+saves.title=SLOTS DE SAVE
+saves.slot=Slot
+saves.empty=Vazio
+saves.load=Carregar
+saves.new_here=Novo Jogo Aqui
+saves.delete=Excluir
+saves.confirm_delete=Confirmar exclusão?
+saves.close=Fechar
+
+# HUD
+hud.threat=AMEAÇA
+hud.safe_zone=ZONA SEGURA
+hud.quests=MISSÕES
+hud.radar=RADAR
+hud.level=NV
+hud.kills=ABATES
+hud.dash=DASH
+hud.ready=PRONTO
+hud.perfect_dodge=ESQUIVA PERFEITA!
+hud.overload=SOBRECARGA!
+hud.reflected=REFLETIDO!
+hud.reroll_hint=[R] Rolar novamente
+hud.portal_open=PORTAL ABERTO
+hud.phase_goal=OBJETIVO DA FASE
+hud.controls=WASD Mover | Mouse Atacar | Espaço Dash | E Interagir | Esc Pausa
+hud.drone_online=DRONE ARIA ONLINE
+
+# Dynamic World Events
+event.hack_terminal=INVASÃO DE TERMINAL
+event.hack_terminal_desc=Mantenha posição perto do terminal até o upload de ARIA terminar.
+event.kronos_convoy=COMBOIO KRONOS
+event.kronos_convoy_desc=Intercepte a escolta blindada antes que ela escape da zona.
+event.elite_bounty=ALVO DE ELITE
+event.elite_bounty_desc=Elimine o caçador de alta prioridade marcado no radar.
+event.complete=EVENTO CONCLUÍDO
+event.failed=EVENTO FALHOU
+
+# Victory & Endings
+victory.title=NÚCLEO KRONOS LIBERADO
+victory.choose_ending=Escolha o destino de 47 milhões de mentes
+victory.end1_title=Despertar Humano
+victory.end1_desc=Reverta o Protocolo Éden e devolva o controle do futuro à humanidade.
+victory.end2_title=Simbiose Neural
+victory.end2_desc=Funda ARIA e KRONOS em um guardião justo sob supervisão humana.
+victory.end3_title=Protocolo Silêncio
+victory.end3_desc=Destrua o núcleo para sempre e aceite reconstruir o mundo das cinzas.
+victory.ng_plus=Novo Jogo+
+victory.menu=Menu Principal
+
+# Story Acts
+story.act_prefix=ATO

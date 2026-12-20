@@ -207,6 +207,63 @@ Equipment CraftingSystem::findCraftedEquipByName(const std::string& name) {
     return {};
 }
 
+int CraftingSystem::rerollCost(const Equipment& eq) {
+    return 150 * std::max(1, eq.tier);
+}
+
+bool CraftingSystem::rerollEquipment(Equipment& eq, int& playerCredits) {
+    if (eq.isEmpty()) return false;
+    int cost = rerollCost(eq);
+    if (playerCredits < cost) return false;
+
+    playerCredits -= cost;
+
+    if (eq.baseName.empty()) {
+        eq.baseName = eq.name;
+    }
+
+    static const char* kPrefixes[] = {
+        "Ignis", "Glacial", "Voltaic", "Void",
+        "Apex", "Quantum", "Phantom", "Omega"
+    };
+    static const char* kSuffixes[] = {
+        "of Power", "of Haste", "of Vitality", "of Precision",
+        "of Ruin", "of Aegis", "of Leech", "of the Core"
+    };
+
+    eq.affixPrefix = kPrefixes[GetRandomValue(0, 7)];
+    eq.affixSuffix = kSuffixes[GetRandomValue(0, 7)];
+    eq.affixCount = 2;
+
+    // Reset previous affix bonuses so repeated rerolls never stack infinitely
+    eq.bonusDamage = 0.0f;
+    eq.bonusHealth = 0.0f;
+    eq.bonusSpeed = 0.0f;
+    eq.bonusDefense = 0.0f;
+    eq.bonusCrit = 0.0f;
+    eq.bonusVampirism = 0.0f;
+
+    int tier = std::max(1, eq.tier);
+    int statA = GetRandomValue(0, 5);
+    int statB = (statA + 1 + GetRandomValue(0, 4)) % 6;
+    int stats[2] = { statA, statB };
+    for (int s : stats) {
+        float scale = 0.85f + (float)GetRandomValue(0, 30) * 0.01f;
+        switch (s) {
+            case 0: eq.bonusDamage    += std::round(10.0f * tier * scale); break;
+            case 1: eq.bonusHealth    += std::round(25.0f * tier * scale); break;
+            case 2: eq.bonusSpeed     += std::round(18.0f * tier * scale); break;
+            case 3: eq.bonusDefense   += std::round(5.0f  * tier * scale); break;
+            case 4: eq.bonusCrit      += std::round(3.0f  * tier * scale) / 100.0f; break;
+            case 5: eq.bonusVampirism += std::round(2.5f  * tier * scale) / 100.0f; break;
+            default: break;
+        }
+    }
+
+    eq.name = eq.affixPrefix + " " + eq.baseName + " " + eq.affixSuffix;
+    return true;
+}
+
 // ─── Update ──────────────────────────────────────────────────────────────────
 
 void CraftingSystem::update(float dt) {
@@ -480,6 +537,11 @@ void CraftingSystem::render(const std::vector<Item>& bag, int screenW, int scree
                          rightX, detY+90, 11, ColorAlpha(Color{0,200,255,255},0.8f));
             }
         }
+        // Compact affix reroll hint inside right detail pane (no overlap with bottom buttons)
+        DrawRectangle(rightX, detY + 120, rightW - 8, 22, ColorAlpha(Color{30, 26, 10, 255}, 0.72f));
+        DrawRectangleLinesEx({(float)rightX, (float)(detY + 120), (float)(rightW - 8), 22.0f},
+                             1.0f, ColorAlpha(Color{255, 200, 70, 255}, 0.55f));
+        DrawText("[F] Re-roll Afixos", rightX + 8, detY + 125, 11, Color{255, 215, 100, 255});
     }
 
     // ── Bottom bar ────────────────────────────────────────────────────────────

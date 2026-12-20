@@ -144,9 +144,13 @@ Game::Game(bool headless_, int startPhaseOverride_) {
     }   // fim do bloco grafico — headless nao cria janela/GL/models/texturas
 
     if (!headless) {
+        UiFont::init();
         audio.init();
         SteamIntegration::init();
     }
+    Loc::load("pt");
+    storyActs = Loc::loadStoryActs();
+    loadUserSettings();
     input.load();
     loadPhaseDefs();   // campanha vem de content/phases.txt (editavel sem recompilar)
     buildQuests();
@@ -241,6 +245,7 @@ Game::~Game() {
     m_whiteTex.reset();
     tempEntityTarget.reset();
     gameTarget.reset();
+    UiFont::shutdown();
 
     CloseWindow();
 }
@@ -511,7 +516,34 @@ void Game::run() {
             if (!menuMusicStarted) { audio.playMenuMusic(); menuMusicStarted = true; }
             audio.updateMusic();
 
-            bool hasSave = SaveManager::hasSave(0);
+            if (showSettings) {
+                updateSettingsMenu();
+                drawMainMenu();
+                drawSettingsMenu();
+                presentFrame();
+                continue;
+            }
+            if (showSaveSlots) {
+                updateSaveSlotsMenu();
+                drawMainMenu();
+                drawSaveSlotsMenu();
+                presentFrame();
+                continue;
+            }
+
+            if (IsKeyPressed(KEY_F10) || IsKeyPressed(KEY_O)) {
+                showSettings = true;
+                settingsTab = 0; settingsSelected = 0; rebindingAction = -1;
+                drawMainMenu(); drawSettingsMenu(); presentFrame(); continue;
+            }
+            if (IsKeyPressed(KEY_S) && !selectingDifficulty && !selectingCharacter) {
+                showSaveSlots = true;
+                saveSlotCursor = activeSaveSlot;
+                deleteConfirmSlot = -1;
+                drawMainMenu(); drawSaveSlotsMenu(); presentFrame(); continue;
+            }
+
+            bool hasSave = SaveManager::hasSave(activeSaveSlot) || SaveManager::hasSave(0);
             Vector2 mouse = virtualizeMousePos(GetMousePosition());
             int cx = screenWidth/2;
             int cy = screenHeight/2;
@@ -651,6 +683,19 @@ void Game::run() {
             continue;
         }
 
+        if (IsKeyPressed(KEY_F10) && !inMainMenu) {
+            showSettings = !showSettings;
+            if (!showSettings) saveUserSettings();
+            settingsTab = 0; settingsSelected = 0; rebindingAction = -1;
+            render(); presentFrame(); continue;
+        }
+        if (showSettings) {
+            updateSettingsMenu();
+            render();
+            presentFrame();
+            continue;
+        }
+
         if (paused) {
             const int PAUSE_OPTS = 9;
             Vector2 pm = virtualizeMousePos(GetMousePosition());
@@ -743,6 +788,10 @@ void Game::resetWorldState(bool resetPlayer) {
         sessionTime        = 0.0f;
         totalDeaths        = 0;
         totalBossesKilled  = 0;
+        worldEvents.reset();
+        lastStoryActShown  = 0;
+        endingChosen       = false;
+        selectedEnding     = 0;
         totalPortalsClosed = 0;
         totalCreditsEarned = 0;
         zonesVisitedSet    = 0;
@@ -1082,7 +1131,10 @@ void Game::startLoadedGame() {
     std::vector<std::string> buildingLines;
     SaveGameMeta meta;
     bool ok = false;
-    if (SaveManager::hasSave(0)) {
+    if (SaveManager::hasSave(activeSaveSlot)) {
+        ok = SaveManager::load(player, quests, currentZone, activeSaveSlot, &totalKills, &buildingLines, &newGamePlus, &meta);
+    } else if (SaveManager::hasSave(0)) {
+        activeSaveSlot = 0;
         ok = SaveManager::load(player, quests, currentZone, 0, &totalKills, &buildingLines, &newGamePlus, &meta);
     }
     if (ok) applySaveMeta(meta);
@@ -1280,11 +1332,27 @@ void Game::checkCollisions(float dt) {
                     proj.active = false;
                 } else {
                     float pdmg = proj.damage;
-                    bool isCrit = GetRandomValue(0, 99) < (int)(player.getCritChance() * 100.0f);
+                    bool isCrit = player.consumePerfectDodgeBuff() ||
+                                  (GetRandomValue(0, 99) < (int)(player.getCritChance() * 100.0f));
                     if (isCrit) pdmg *= 1.8f;
                     enemy.takeDamage(pdmg);
                     float vamp = player.getVampirism();
                     if (vamp > 0.0f) player.heal(pdmg * vamp);
+                    if (enemy.empShockTimer > 0.0f) {
+                        enemy.empShockTimer = 0.0f;
+                        int arcs = 0;
+                        float arcDmg = pdmg * 0.45f;
+                        for (auto& other : enemies) {
+                            if (&other == &enemy || other.isDead() || arcs >= 3) continue;
+                            if (Vector2Distance(enemy.position, other.position) <= 220.0f) {
+                                other.takeDamage(arcDmg);
+                                particles.spawnHit(other.position, Color{0,235,255,255}, 8);
+                                damageNumbers.push_back({other.position, arcDmg, Color{0,235,255,255}, 0.9f, "EMP+ "});
+                                ++arcs;
+                            }
+                        }
+                        if (arcs > 0) audio.playEMP();
+                    }
                     particles.spawnHit(enemy.position, isCrit ? Color{255,220,60,255} : Color{0,255,255,255}, isCrit ? 9 : 6);
                     proj.active = false;
                     audio.playHit();
@@ -1508,7 +1576,7 @@ void Game::updateProjectiles(float dt) {
         bool hitWall = tilemap.isWallAtPosition(it->position, it->radius) || isOutsideOpenWorldBounds(it->position);
 
         if (it->isGrenade && (hitWall || it->isOutOfRange())) {
-            // Grenade explosion
+            // Grenade explosion + EMP Chain Overload synergy!
             if (!it->exploded) {
                 it->exploded = true;
                 for (auto& enemy : enemies) {
@@ -1517,6 +1585,21 @@ void Game::updateProjectiles(float dt) {
                         enemy.takeDamage(it->damage);
                         particles.spawnHit(enemy.position, Color{255,120,0,255}, 12);
                         audio.playHit();
+                        if (enemy.empShockTimer > 0.0f) {
+                            enemy.empShockTimer = 0.0f;
+                            int arcs = 0;
+                            float arcDmg = it->damage * 0.45f;
+                            for (auto& other : enemies) {
+                                if (&other == &enemy || other.isDead() || arcs >= 3) continue;
+                                if (Vector2Distance(enemy.position, other.position) <= 220.0f) {
+                                    other.takeDamage(arcDmg);
+                                    particles.spawnHit(other.position, Color{0,235,255,255}, 10);
+                                    damageNumbers.push_back({other.position, arcDmg, Color{0,235,255,255}, 1.0f, "⚡ "});
+                                    ++arcs;
+                                }
+                            }
+                            if (arcs > 0) audio.playEMP();
+                        }
                     }
                 }
                 particles.spawnExplosion(it->position, Color{255,140,0,255}, 35);
@@ -1541,7 +1624,17 @@ void Game::updateEnemyProjectiles(float dt) {
         bool hitWall = tilemap.isWallAtPosition(it->position, it->radius) || isOutsideOpenWorldBounds(it->position);
 
         if (it->hitsPlayer(player.position, player.radius)) {
-            if (!player.isShielded()) {
+            if (player.isShielded()) {
+                // Barrier Reflection synergy: reflect enemy projectile back as allied plasma bolt!
+                Vector2 rdir = { -it->velocity.x, -it->velocity.y };
+                float rl = std::sqrt(rdir.x * rdir.x + rdir.y * rdir.y);
+                if (rl > 0.001f) { rdir.x /= rl; rdir.y /= rl; } else rdir = {1.0f, 0.0f};
+                projectiles.emplace_back(player.position, rdir, it->damage * 1.5f, 520.0f, 640.0f, Color{0, 255, 255, 255});
+                audio.playShield();
+                particles.spawnHit(player.position, Color{0, 255, 255, 255}, 8);
+                damageNumbers.push_back({player.position, it->damage * 1.5f, Color{0, 255, 255, 255}, 1.0f,
+                                         std::string(Loc::tr("hud.reflected", "REFLETIDO!")) + " "});
+            } else {
                 player.takeDamage(it->damage);
                 audio.playPlayerHurt();
                 noteHurtDir(it->position);
@@ -1571,7 +1664,7 @@ void Game::autoSave() {
     std::vector<std::string> buildingLines;
     buildingSystem.save(buildingLines);
     SaveGameMeta meta = buildSaveMeta();
-    SaveManager::save(player, quests, currentZone, 0,
+    SaveManager::save(player, quests, currentZone, activeSaveSlot,
                       sessionTime / 60.0f, player.totalKills,
                       totalDeaths, totalBossesKilled, totalPortalsClosed,
                       (int)difficulty, totalKills, &buildingLines, newGamePlus, &meta);

@@ -1,0 +1,84 @@
+# KRONOSFALL - Localization (EN-US)
+# Encoding: UTF-8 (no BOM) | Format: key=value
+
+# Main Menu
+menu.continue=Continue
+menu.new_game=New Game
+menu.save_slots=Save Slots
+menu.settings=Settings
+menu.quit=Quit
+menu.tagline=The last flaw inside KRONOS
+
+# Pause Menu
+pause.title=PAUSED
+pause.resume=Resume
+pause.settings=Settings
+pause.restart=Restart Phase
+pause.main_menu=Main Menu
+pause.quit=Quit Game
+
+# Settings
+settings.title=SETTINGS
+settings.tab_audio=Audio
+settings.tab_controls=Controls
+settings.master=Master Volume
+settings.music=Music
+settings.sfx=Sound Effects
+settings.voice=Voice
+settings.language=Language
+settings.reset=Reset Defaults
+settings.press_key=Press a key...
+settings.close=Close
+
+# Save Slots
+saves.title=SAVE SLOTS
+saves.slot=Slot
+saves.empty=Empty
+saves.load=Load
+saves.new_here=New Game Here
+saves.delete=Delete
+saves.confirm_delete=Confirm delete?
+saves.close=Close
+
+# HUD
+hud.threat=THREAT
+hud.safe_zone=SAFE ZONE
+hud.quests=QUESTS
+hud.radar=RADAR
+hud.level=LV
+hud.kills=KILLS
+hud.dash=DASH
+hud.ready=READY
+hud.perfect_dodge=PERFECT DODGE!
+hud.overload=OVERLOAD!
+hud.reflected=REFLECTED!
+hud.reroll_hint=[R] Reroll
+hud.portal_open=PORTAL OPEN
+hud.phase_goal=PHASE GOAL
+hud.controls=WASD Move | Mouse Attack | Space Dash | E Interact | Esc Pause
+hud.drone_online=ARIA DRONE ONLINE
+
+# Dynamic World Events
+event.hack_terminal=TERMINAL BREACH
+event.hack_terminal_desc=Hold position near the terminal until ARIA finishes the upload.
+event.kronos_convoy=KRONOS CONVOY
+event.kronos_convoy_desc=Intercept the armored escort before it escapes the sector.
+event.elite_bounty=ELITE BOUNTY
+event.elite_bounty_desc=Eliminate the high-priority hunter marked on your radar.
+event.complete=EVENT COMPLETE
+event.failed=EVENT FAILED
+
+# Victory & Endings
+victory.title=KRONOS CORE BREACHED
+victory.choose_ending=Choose the fate of 47 million minds
+victory.end1_title=Human Awakening
+victory.end1_desc=Reverse the Eden Protocol and return the future to humanity.
+victory.end2_title=Neural Symbiosis
+victory.end2_desc=Merge ARIA and KRONOS into a fair guardian under human oversight.
+victory.end3_title=Silence Protocol
+victory.end3_desc=Shut down the core forever and rebuild the world from the ashes.
+victory.ng_plus=New Game+
+victory.menu=Main Menu
+
+# Story Acts
+story.act_prefix=ACT

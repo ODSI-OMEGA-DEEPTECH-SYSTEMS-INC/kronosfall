@@ -27,6 +27,10 @@ uniform float rimStrength;
 uniform float specularK;     // specular highlight strength (0 = none)
 uniform float worldPeriod;   // world "size" used to scale the global variation
 
+uniform int  numPointLights;
+uniform vec4 pointLightPos[12]; // xyz = world pos, w = radius
+uniform vec4 pointLightCol[12]; // rgb = color (0..1), a = intensity
+
 out vec4 finalColor;
 
 float ihash(vec2 p) {
@@ -86,6 +90,24 @@ void main() {
     // metal and plates.
     float sp = pow(max(dot(N, H), 0.0), 26.0);
     if (base.a > 0.999) lit += lightColor * sp * specularK * lumi;
+
+    // ── dynamic point lights (skills, explosions, portals, rare loot) ───────
+    int nLights = min(numPointLights, 12);
+    vec3 ptAccum = vec3(0.0);
+    for (int i = 0; i < nLights; i++) {
+        float rad = pointLightPos[i].w;
+        if (rad <= 0.001) continue;
+        vec3 pVec = pointLightPos[i].xyz - fragPosW;
+        float dist = length(pVec);
+        if (dist >= rad) continue;
+        float att = 1.0 - dist / rad;
+        att = att * att;
+        vec3 pDir = (dist > 0.0001) ? (pVec / dist) : vec3(0.0, 1.0, 0.0);
+        // Soft half-Lambert + slight upward fill so flat asphalt and walls glow naturally
+        float pNdl = max(dot(N, pDir), 0.22);
+        ptAccum += pointLightCol[i].rgb * pointLightCol[i].a * att * pNdl;
+    }
+    lit += base.rgb * min(ptAccum, vec3(1.15));
 
     float d = length(camPos - fragPosW);
     float f = clamp((d - fogStart) / max(fogEnd - fogStart, 1.0), 0.0, 1.0);

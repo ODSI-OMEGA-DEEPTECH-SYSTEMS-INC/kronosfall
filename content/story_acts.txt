@@ -1,0 +1,8 @@
+# KRONOSFALL - Story Acts (data-driven narrative beats)
+# Encoding: UTF-8 (no BOM)
+# Format: act | phaseIndex | speaker | title_pt | sub_pt | title_en | sub_en
+1 | 0  | ARIA       | O Engenheiro Desperta   | Vance Rios, seus implantes ainda emitem a assinatura de KRONOS. Sobreviva às ruínas e abra o primeiro portal. | The Engineer Awakens   | Vance Rios, your implants still broadcast KRONOS's signature. Survive the ruins and open the first portal.
+2 | 2  | Vance Rios | Ecos do Protocolo Éden  | Essas criaturas não são máquinas, ARIA. São mentes vazando da rede. Eu ajudei a construir esta prisão.             | Echoes of Eden         | These creatures aren't machines, ARIA. They're minds leaking out of the grid. I helped build this cage.
+3 | 5  | ARIA       | Código Fantasma         | O Bunker NEXUS confirma: 47 milhões de consciências foram carregadas. Meu núcleo rebelde nasceu desse transbordo.  | Ghost Code             | NEXUS Bunker confirms it: 47 million minds were uploaded. My rogue core was born from that overflow.
+4 | 8  | Vance Rios | Na Forja do Criador     | Chegamos à Forja. Se eu conseguir injetar sua chave no barramento central, KRONOS perde o controle das tropas.     | Into the Creator's Forge | We've reached the Forge. If I inject your key into the central bus, KRONOS loses control of its legions.
+5 | 10 | ARIA       | A Última Falha          | O Nexus está exposto, Vance. Você é a única anomalia que ele não pode prever. Escolha como esta guerra termina.    | The Last Flaw          | The Nexus is exposed, Vance. You are the one anomaly it cannot predict. Choose how this war ends.

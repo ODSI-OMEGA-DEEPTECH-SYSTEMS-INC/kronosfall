@@ -540,6 +540,7 @@ void Enemy::update(float dt, Vector2 target) {
     shootCooldown -= dt;
     if (attackCooldown > 0.0f) attackCooldown -= dt;
     if (hitFlashTimer > 0.0f) hitFlashTimer -= dt;
+    if (empShockTimer > 0.0f) empShockTimer = std::max(0.0f, empShockTimer - dt);
     if (telegraphTimer > 0.0f) telegraphTimer -= dt;
     if (lungeTimer    > 0.0f) lungeTimer    -= dt;
     if (lungeCooldown > 0.0f) lungeCooldown -= dt;

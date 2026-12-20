@@ -4,6 +4,7 @@
 #include <raylib.h>
 #include <raymath.h>
 #include "rlgl.h"
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <thread>
@@ -31,8 +32,11 @@ void Game::initWorldShader() {
     m_locFogStart  = GetShaderLocation(m_shWorld.get(), "fogStart");
     m_locFogEnd    = GetShaderLocation(m_shWorld.get(), "fogEnd");
     m_locRim       = GetShaderLocation(m_shWorld.get(), "rimStrength");
-    m_locSpecK     = GetShaderLocation(m_shWorld.get(), "specularK");
-    m_locWorldPer  = GetShaderLocation(m_shWorld.get(), "worldPeriod");
+    m_locSpecK       = GetShaderLocation(m_shWorld.get(), "specularK");
+    m_locWorldPer    = GetShaderLocation(m_shWorld.get(), "worldPeriod");
+    m_locNumPtLights = GetShaderLocation(m_shWorld.get(), "numPointLights");
+    m_locPtLightPos  = GetShaderLocation(m_shWorld.get(), "pointLightPos");
+    m_locPtLightCol  = GetShaderLocation(m_shWorld.get(), "pointLightCol");
     m_worldLit = true;
     TraceLog(LOG_INFO, "WORLDLIT: iluminacao 3D ATIVA");
 }
@@ -87,6 +91,38 @@ void Game::updateWorldShaderUniforms() {
     SetShaderValue(m_shWorld.get(), m_locRim,      &rim,  SHADER_UNIFORM_FLOAT);
     SetShaderValue(m_shWorld.get(), m_locSpecK,    &sk,   SHADER_UNIFORM_FLOAT);
     SetShaderValue(m_shWorld.get(), m_locWorldPer, &per,  SHADER_UNIFORM_FLOAT);
+
+    // Upload up to 12 nearest active dynamic point lights into world.fs so 3D geometry
+    // (asphalt, buildings, vehicles, voxels) receives real colored illumination.
+    if (m_locNumPtLights >= 0 && m_locPtLightPos >= 0 && m_locPtLightCol >= 0) {
+        struct Cand { float d2; const LightSource* l; };
+        Cand cands[64];
+        int cn = 0;
+        const float maxD2 = 1600.0f * 1600.0f;
+        for (const auto& l : lightSystem.lights) {
+            if (!l.active || l.radius <= 1.0f || l.intensity <= 0.01f) continue;
+            float dx = l.position.x - camera.target.x;
+            float dy = l.position.y - camera.target.y;
+            float d2 = dx * dx + dy * dy;
+            if (d2 > maxD2) continue;
+            if (cn < 64) cands[cn++] = { d2, &l };
+        }
+        std::sort(cands, cands + cn, [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
+        int n = std::min(cn, 12);
+        Vector4 posArr[12]{};
+        Vector4 colArr[12]{};
+        for (int i = 0; i < n; ++i) {
+            const LightSource& l = *cands[i].l;
+            posArr[i] = { l.position.x, 32.0f, l.position.y, l.radius * 1.35f };
+            colArr[i] = { l.color.r / 255.0f, l.color.g / 255.0f, l.color.b / 255.0f,
+                          std::min(1.25f, l.intensity * 0.9f) };
+        }
+        SetShaderValue(m_shWorld.get(), m_locNumPtLights, &n, SHADER_UNIFORM_INT);
+        if (n > 0) {
+            SetShaderValueV(m_shWorld.get(), m_locPtLightPos, posArr, SHADER_UNIFORM_VEC4, n);
+            SetShaderValueV(m_shWorld.get(), m_locPtLightCol, colArr, SHADER_UNIFORM_VEC4, n);
+        }
+    }
 }
 
 void Game::initPostFX() {

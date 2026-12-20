@@ -20,6 +20,9 @@
 #include "BuildingSystem.h"
 #include "InfernoZone.h"
 #include "InputMap.h"
+#include "AudioManager.h"
+#include "Loc.h"
+#include "WorldEvent.h"
 
 #include <doctest/doctest.h>
 #include <raymath.h>
@@ -1016,4 +1019,125 @@ TEST_CASE("EnemyDirector - dmgAccum window reset and spawnWeight adaptation") {
     CHECK(dir.profile().adaptLevel > 0);
     CHECK(dir.profile().damageTaken >= 0.0f);
     CHECK(dir.spawnWeight(true, false, false) > dir.spawnWeight(false, true, false));
+}
+
+// ── Evolution Wave Tests (i18n, Dash, EMP Shock, Reroll, WorldEvent, Audio) ──
+
+TEST_CASE("Loc - loads PT/EN catalogs, switches language, falls back, loads 5 story acts") {
+    std::string contentDir = std::filesystem::exists("content/lang_pt.txt") ? "content" : "../../content";
+    REQUIRE(Loc::load("pt", contentDir));
+    CHECK(Loc::currentLang() == "pt");
+    CHECK(std::string(Loc::tr("settings.title")) != "settings.title");
+    CHECK(std::string(Loc::tr("missing.key.xyz", "FALLBACK_OK")) == "FALLBACK_OK");
+
+    REQUIRE(Loc::load("en", contentDir));
+    CHECK(Loc::currentLang() == "en");
+    CHECK(std::string(Loc::tr("hud.dash")) != "");
+
+    // Restore PT default after test
+    REQUIRE(Loc::load("pt", contentDir));
+
+    auto acts = Loc::loadStoryActs(contentDir + "/story_acts.txt");
+    CHECK(acts.size() == 5);
+}
+
+TEST_CASE("Player::triggerDash - cooldown, i-frames, ghosts, and Perfect Dodge buff") {
+    Player p;
+    p.applyClass(CharacterClass::Soldado);
+    REQUIRE(p.triggerDash({1.0f, 0.0f}, true));
+    CHECK(p.dashTimer > 0.0f);
+    CHECK(p.dashCooldown > 0.0f);
+    CHECK(p.iFramesTimer >= 0.28f);
+    CHECK_FALSE(p.dashGhosts.empty());
+    CHECK(p.getCritChance() == doctest::Approx(1.0f));
+    CHECK_FALSE(p.triggerDash({0.0f, 1.0f}, false)); // blocked by active dash / cooldown
+
+    CHECK(p.consumePerfectDodgeBuff());
+    CHECK_FALSE(p.consumePerfectDodgeBuff());
+    p.update(0.25f);
+    CHECK(p.dashTimer == doctest::Approx(0.0f));
+}
+
+TEST_CASE("Enemy::empShockTimer decays during update") {
+    Enemy e({0, 0}, EnemyType::Scout);
+    e.empShockTimer = 3.0f;
+    e.update(0.5f, {400.0f, 0.0f});
+    CHECK(e.empShockTimer == doctest::Approx(2.5f).epsilon(0.05));
+    e.update(5.0f, {400.0f, 0.0f});
+    CHECK(e.empShockTimer == doctest::Approx(0.0f));
+}
+
+TEST_CASE("CraftingSystem::rerollEquipment - deducts credits, sets affixes, guards empty/broke") {
+    Equipment empty;
+    int credits = 1000;
+    CHECK_FALSE(CraftingSystem::rerollEquipment(empty, credits));
+    CHECK(credits == 1000);
+
+    Equipment w = EDB::rifleEnergia();
+    w.tier = 2;
+    int broke = 10;
+    CHECK_FALSE(CraftingSystem::rerollEquipment(w, broke));
+    CHECK(broke == 10);
+
+    int cost = CraftingSystem::rerollCost(w);
+    REQUIRE(cost == 300);
+    credits = 500;
+    REQUIRE(CraftingSystem::rerollEquipment(w, credits));
+    CHECK(credits == 200);
+    CHECK(w.affixCount == 2);
+    CHECK_FALSE(w.affixPrefix.empty());
+    CHECK_FALSE(w.affixSuffix.empty());
+}
+
+TEST_CASE("WorldEventManager - HackTerminal completion and EliteBounty kill reward") {
+    WorldEventManager mgr;
+    mgr.spawnEvent(WorldEventType::HackTerminal, {2000.0f, 2000.0f}, 0);
+    REQUIRE(mgr.current.active);
+
+    int cr = 0, xp = 0; bool drop = false, wave = false;
+    Vector2 dpos{0, 0}, wpos{0, 0};
+    mgr.update(1.0f, {2000.0f, 2000.0f}, false, cr, xp, drop, dpos, wave, wpos);
+    CHECK(wave);
+    mgr.update(25.0f, {2000.0f, 2000.0f}, false, cr, xp, drop, dpos, wave, wpos);
+    CHECK(mgr.current.completed);
+    CHECK(cr > 0);
+    CHECK(xp > 0);
+    CHECK(drop);
+
+    mgr.spawnEvent(WorldEventType::EliteBounty, {3000.0f, 3000.0f}, 1);
+    CHECK(mgr.notifyTargetEnemyKilled({3000.0f, 3000.0f}));
+    cr = 0; xp = 0; drop = false; wave = false;
+    mgr.update(0.1f, {3000.0f, 3000.0f}, false, cr, xp, drop, dpos, wave, wpos);
+    CHECK(cr > 0);
+    CHECK(xp > 0);
+}
+
+TEST_CASE("AudioManager - volume sliders clamp safely without audio device") {
+    AudioManager am;
+    CHECK(am.sfxExplosionBig.stream.buffer == nullptr);
+    am.setMasterVolume(2.5f);
+    CHECK(am.masterVolume == doctest::Approx(1.0f));
+    am.setMusicVolume(-0.4f);
+    CHECK(am.musicVolume == doctest::Approx(0.0f));
+    am.setSfxVolume(0.45f);
+    CHECK(am.sfxVolume == doctest::Approx(0.45f));
+    am.setVoiceVolume(0.8f);
+    CHECK(am.voiceVolume == doctest::Approx(0.8f));
+    // Uninitialized audio calls must be safe no-ops in headless mode.
+    am.playDistantExplosion();
+    am.playFootstep();
+    am.playHit();
+    am.playDeathCry();
+    am.updateAmbient(1.0f, 0);
+}
+
+TEST_CASE("InputMap - Action::Dash default, rebind, and resetDefaults") {
+    InputMap im;
+    CHECK(im.getPrimary(Action::Dash) == KEY_LEFT_CONTROL);
+    CHECK(im.getAlt(Action::Dash) == KEY_V);
+    im.bind(Action::Dash, KEY_C, false);
+    CHECK(im.getPrimary(Action::Dash) == KEY_C);
+    im.resetDefaults();
+    CHECK(im.getPrimary(Action::Dash) == KEY_LEFT_CONTROL);
+    CHECK(im.getAlt(Action::Dash) == KEY_V);
 }

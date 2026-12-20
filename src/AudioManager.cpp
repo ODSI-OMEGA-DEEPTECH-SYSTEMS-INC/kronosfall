@@ -1306,7 +1306,7 @@ void AudioManager::init() {
                         musicBuffers[i].data(), (int)musicBuffers[i].size());
         if (bgMusic[i].stream.sampleRate > 0) {
             musicLoaded[i] = true;
-            SetMusicVolume(bgMusic[i], 0.48f);
+            SetMusicVolume(bgMusic[i], 0.48f * musicVolume);
         }
     }
     // Menu music (25s loop)
@@ -1320,12 +1320,16 @@ void AudioManager::init() {
                         menuMusicBuffer.data(), (int)menuMusicBuffer.size());
         if (menuMusic.stream.sampleRate > 0) {
             menuMusicLoaded = true;
-            SetMusicVolume(menuMusic, 0.58f);
+            SetMusicVolume(menuMusic, 0.58f * musicVolume);
         }
     }
     initialized = true;
     musicPlaying = false;
     menuMusicPlaying = false;
+    setMasterVolume(masterVolume);
+    setMusicVolume(musicVolume);
+    setSfxVolume(sfxVolume);
+    setVoiceVolume(voiceVolume);
 }
 
 void AudioManager::setZone(ZoneID zone) {
@@ -1338,7 +1342,7 @@ void AudioManager::setZone(ZoneID zone) {
         StopMusicStream(bgMusic[oldIdx]);
     currentMusicZone = zone;
     if (musicLoaded[newIdx]) {
-        float vol = musicEnabled ? (inCombat ? 0.65f : 0.48f) : 0.0f;
+        float vol = musicEnabled ? ((inCombat ? 0.65f : 0.48f) * musicVolume) : 0.0f;
         SetMusicVolume(bgMusic[newIdx], vol);
         PlayMusicStream(bgMusic[newIdx]);
         musicPlaying = true;
@@ -1353,7 +1357,7 @@ void AudioManager::setCombat(bool fighting) {
     inCombat = fighting;
     int idx = (int)currentMusicZone;
     if (idx >= 0 && idx < kNumZones && musicLoaded[idx]) {
-        float vol = musicEnabled ? (fighting ? 0.65f : 0.48f) : 0.0f;
+        float vol = musicEnabled ? ((fighting ? 0.65f : 0.48f) * musicVolume) : 0.0f;
         SetMusicVolume(bgMusic[idx], vol);
     }
 }
@@ -1418,7 +1422,7 @@ void AudioManager::playMenuMusic() {
         for (int i = 0; i < kNumZones; ++i)
             if (musicLoaded[i]) StopMusicStream(bgMusic[i]);
         musicPlaying = false;
-        SetMusicVolume(menuMusic, musicEnabled ? 0.58f : 0.0f);
+        SetMusicVolume(menuMusic, musicEnabled ? (0.58f * musicVolume) : 0.0f);
         PlayMusicStream(menuMusic);
         menuMusicPlaying = true;
     }
@@ -1439,32 +1443,107 @@ void AudioManager::resetMenuMusic() {
     menuMusicPlaying = false;
 }
 
-// ── Controles de mute ────────────────────────────────────────────────────────
+// ── Controles de mute e volume ───────────────────────────────────────────────
+static inline float clampVol01(float v) {
+    return std::max(0.0f, std::min(1.0f, v));
+}
+
 void AudioManager::setMusicEnabled(bool b) {
     musicEnabled = b;
     if (!initialized) return;
-    float zv = b ? (inCombat ? 0.65f : 0.48f) : 0.0f;
+    float zv = b ? ((inCombat ? 0.65f : 0.48f) * musicVolume) : 0.0f;
     for (int i = 0; i < kNumZones; ++i)
         if (musicLoaded[i]) SetMusicVolume(bgMusic[i], zv);
-    if (menuMusicLoaded) SetMusicVolume(menuMusic, b ? 0.58f : 0.0f);
+    if (menuMusicLoaded) SetMusicVolume(menuMusic, b ? (0.58f * musicVolume) : 0.0f);
 }
 
 void AudioManager::setAllSoundOn(bool b) {
     allSoundOn = b;
     if (!initialized) return;
-    SetMasterVolume(b ? 1.0f : 0.0f);  // master kill switch de TUDO
+    SetMasterVolume(b ? masterVolume : 0.0f);  // master kill switch de TUDO
+}
+
+void AudioManager::setMasterVolume(float v) {
+    masterVolume = clampVol01(v);
+    if (!initialized) return;
+    SetMasterVolume(allSoundOn ? masterVolume : 0.0f);
+}
+
+void AudioManager::setMusicVolume(float v) {
+    musicVolume = clampVol01(v);
+    if (!initialized) return;
+    float zv = musicEnabled ? ((inCombat ? 0.65f : 0.48f) * musicVolume) : 0.0f;
+    for (int i = 0; i < kNumZones; ++i)
+        if (musicLoaded[i]) SetMusicVolume(bgMusic[i], zv);
+    if (menuMusicLoaded) SetMusicVolume(menuMusic, musicEnabled ? (0.58f * musicVolume) : 0.0f);
+}
+
+void AudioManager::setSfxVolume(float v) {
+    sfxVolume = clampVol01(v);
+    if (!initialized) return;
+    SetSoundVolume(sfxLaser,         0.80f * sfxVolume);
+    SetSoundVolume(sfxEMP,           0.88f * sfxVolume);
+    SetSoundVolume(sfxHit,           0.72f * sfxVolume);
+    SetSoundVolume(sfxHitHeavy,      0.82f * sfxVolume);
+    SetSoundVolume(sfxHitAlien,      0.65f * sfxVolume);
+    SetSoundVolume(sfxExplosion,     0.82f * sfxVolume);
+    SetSoundVolume(sfxExplosionBig,  0.95f * sfxVolume);
+    SetSoundVolume(sfxPickup,        0.52f * sfxVolume);
+    SetSoundVolume(sfxPickupCredits, 0.56f * sfxVolume);
+    SetSoundVolume(sfxLevelUp,       0.85f * sfxVolume);
+    SetSoundVolume(sfxShield,        0.68f * sfxVolume);
+    SetSoundVolume(sfxPortal,        0.87f * sfxVolume);
+    SetSoundVolume(sfxPortalClose,   0.80f * sfxVolume);
+    SetSoundVolume(sfxFootstep,      0.22f * sfxVolume);
+    SetSoundVolume(sfxMeleeSwing,    0.58f * sfxVolume);
+    SetSoundVolume(sfxMeleeImpact,   0.95f * sfxVolume);
+    SetSoundVolume(sfxAlienScream,   0.82f * sfxVolume);
+    SetSoundVolume(sfxBossRoar,      0.96f * sfxVolume);
+    SetSoundVolume(sfxChargeUp,      0.72f * sfxVolume);
+    SetSoundVolume(sfxBurst,         0.72f * sfxVolume);
+    for (auto& r : sfxRicochets) SetSoundVolume(r, 0.46f * sfxVolume);
+    SetSoundVolume(sfxEvolve,        0.85f * sfxVolume);
+    SetSoundVolume(sfxHeal,          0.60f * sfxVolume);
+    SetSoundVolume(sfxItemRare,      0.72f * sfxVolume);
+    SetSoundVolume(sfxItemLegendary, 0.90f * sfxVolume);
+    SetSoundVolume(sfxSkillUnlock,   0.75f * sfxVolume);
+    SetSoundVolume(sfxAchievement,   0.82f * sfxVolume);
+    SetSoundVolume(sfxLavaBubble,    0.55f * sfxVolume);
+    SetSoundVolume(sfxGeyserErupt,   0.78f * sfxVolume);
+    SetSoundVolume(sfxLavaDmg,       0.65f * sfxVolume);
+    SetSoundVolume(sfxGhostWail,     0.65f * sfxVolume);
+    SetSoundVolume(sfxThunder,       0.90f * sfxVolume);
+    SetSoundVolume(sfxCritHit,       0.80f * sfxVolume);
+    SetSoundVolume(sfxBossPhase,     0.92f * sfxVolume);
+    SetSoundVolume(sfxPortalSuck,    0.50f * sfxVolume);
+    for (int i = 0; i < kAmbSlots; ++i) {
+        if (ambients[i].loaded) {
+            SetSoundVolume(ambients[i].snd, ambients[i].volume * sfxVolume);
+        }
+    }
+}
+
+void AudioManager::setVoiceVolume(float v) {
+    voiceVolume = clampVol01(v);
+    if (!initialized) return;
+    SetSoundVolume(sfxDeathCry,    0.92f * voiceVolume);
+    SetSoundVolume(sfxPlayerHurt,  0.70f * voiceVolume);
+    SetSoundVolume(sfxPlayerDeath, 0.88f * voiceVolume);
 }
 
 void AudioManager::playDeathCry() const {
     if (!initialized || !voiceEnabled) return;
+    SetSoundVolume(sfxDeathCry, 0.92f * voiceVolume);
     PlaySound(sfxDeathCry);
 }
 
 // Toca o efeito com PITCH aleatorio no range [lo,hi]: hits repetidos deixam de
 // soar identicos (copia local — nao altera o sound original do AudioManager).
-static void playPitched(Sound sfx, float lo, float hi) {
+static void playPitched(Sound sfx, float lo, float hi, float baseVol, float volScale) {
+    if (!sfx.stream.buffer) return;
     Sound s = sfx;
     float u = (float)(audioRng()() % 1001) * 0.001f;
+    SetSoundVolume(s, baseVol * volScale);
     SetSoundPitch(s, lo + (hi - lo) * u);
     PlaySound(s);
 }
@@ -1473,9 +1552,9 @@ static void playPitched(Sound sfx, float lo, float hi) {
 
 void AudioManager::playLaser()         const { if (!initialized) return; PlaySound(sfxLaser); }
 void AudioManager::playEMP()           const { if (!initialized) return; PlaySound(sfxEMP); }
-void AudioManager::playHit()           const { if (!initialized) return; playPitched(sfxHit,         0.93f, 1.07f); }
-void AudioManager::playHitHeavy()      const { if (!initialized) return; playPitched(sfxHitHeavy,    0.90f, 1.10f); }
-void AudioManager::playHitAlien()      const { if (!initialized) return; playPitched(sfxHitAlien,    0.95f, 1.05f); }
+void AudioManager::playHit()           const { if (!initialized) return; playPitched(sfxHit,         0.93f, 1.07f, 0.72f, sfxVolume); }
+void AudioManager::playHitHeavy()      const { if (!initialized) return; playPitched(sfxHitHeavy,    0.90f, 1.10f, 0.82f, sfxVolume); }
+void AudioManager::playHitAlien()      const { if (!initialized) return; playPitched(sfxHitAlien,    0.95f, 1.05f, 0.65f, sfxVolume); }
 void AudioManager::playExplosion()     const { if (!initialized) return; PlaySound(sfxExplosion); }
 void AudioManager::playExplosionBig()  const { if (!initialized) return; PlaySound(sfxExplosionBig); }
 void AudioManager::playPickup()        const { if (!initialized) return; PlaySound(sfxPickup); }
@@ -1484,8 +1563,8 @@ void AudioManager::playLevelUp()       const { if (!initialized) return; PlaySou
 void AudioManager::playShield()        const { if (!initialized) return; PlaySound(sfxShield); }
 void AudioManager::playPortal()        const { if (!initialized) return; PlaySound(sfxPortal); }
 void AudioManager::playFootstep()      const { if (!initialized) return; PlaySound(sfxFootstep); }
-void AudioManager::playMeleeSwing()    const { if (!initialized) return; playPitched(sfxMeleeSwing,  0.92f, 1.08f); }
-void AudioManager::playMeleeImpact()   const { if (!initialized) return; playPitched(sfxMeleeImpact, 0.94f, 1.06f); }
+void AudioManager::playMeleeSwing()    const { if (!initialized) return; playPitched(sfxMeleeSwing,  0.92f, 1.08f, 0.58f, sfxVolume); }
+void AudioManager::playMeleeImpact()   const { if (!initialized) return; playPitched(sfxMeleeImpact, 0.94f, 1.06f, 0.95f, sfxVolume); }
 void AudioManager::playAlienScream()   const { if (!initialized) return; PlaySound(sfxAlienScream); }
 void AudioManager::playBossRoar()      const { if (!initialized) return; PlaySound(sfxBossRoar); }
 void AudioManager::playChargeUp()      const { if (!initialized) return; PlaySound(sfxChargeUp); }
@@ -1496,16 +1575,22 @@ void AudioManager::playRicochet()      const { if (!initialized) return; PlaySou
 
 void AudioManager::playMeleeHit(bool isCrit)    const {
     if (!initialized) return;
-    if (isCrit) playPitched(sfxCritHit,       1.00f, 1.12f);
-    else        playPitched(sfxMeleeImpact,   0.94f, 1.06f);
+    if (isCrit) playPitched(sfxCritHit,       1.00f, 1.12f, 0.80f, sfxVolume);
+    else        playPitched(sfxMeleeImpact,   0.94f, 1.06f, 0.95f, sfxVolume);
 }
 void AudioManager::playPlasmaShot()             const { if (!initialized) return; PlaySound(sfxLaser); }
 void AudioManager::playShotgun()                const { if (!initialized) return; PlaySound(sfxExplosion); }
 void AudioManager::playExplosion(bool large)    const { if (!initialized) return; large ? PlaySound(sfxExplosionBig) : PlaySound(sfxExplosion); }
-void AudioManager::playEnemyHit()               const { if (!initialized) return; playPitched(sfxHit, 0.93f, 1.07f); }
+void AudioManager::playDistantExplosion()       const {
+    if (!initialized || !sfxExplosionBig.stream.buffer) return;
+    SetSoundVolume(sfxExplosionBig, 0.12f * sfxVolume);
+    PlaySound(sfxExplosionBig);
+    SetSoundVolume(sfxExplosionBig, 0.95f * sfxVolume);
+}
+void AudioManager::playEnemyHit()               const { if (!initialized) return; playPitched(sfxHit, 0.93f, 1.07f, 0.72f, sfxVolume); }
 void AudioManager::playEnemyDeath(bool isBoss)  const { if (!initialized) return; isBoss ? PlaySound(sfxBossRoar) : PlaySound(sfxAlienScream); }
-void AudioManager::playPlayerHurt()             const { if (!initialized || !voiceEnabled) return; playPitched(sfxPlayerHurt, 0.95f, 1.05f); }
-void AudioManager::playPlayerDeath()            const { if (!initialized || !voiceEnabled) return; PlaySound(sfxPlayerDeath); }
+void AudioManager::playPlayerHurt()             const { if (!initialized || !voiceEnabled) return; playPitched(sfxPlayerHurt, 0.95f, 1.05f, 0.70f, voiceVolume); }
+void AudioManager::playPlayerDeath()            const { if (!initialized || !voiceEnabled) return; SetSoundVolume(sfxPlayerDeath, 0.88f * voiceVolume); PlaySound(sfxPlayerDeath); }
 void AudioManager::playEvolve()                 const { if (!initialized) return; PlaySound(sfxEvolve); }
 void AudioManager::playHeal()                   const { if (!initialized) return; PlaySound(sfxHeal); }
 void AudioManager::playItemPickup(int rarity)   const {
@@ -1600,31 +1685,36 @@ void AudioManager::setupAmbientForZone(int zoneId) {
     }
     switch(zoneId) {
         case 4: case 7:
-            ambients[0].snd=makeAmbientWind();    ambients[0].loaded=true; ambients[0].minWait=3; ambients[0].maxWait=8;
-            ambients[1].snd=makeAmbientOwl();     ambients[1].loaded=true; ambients[1].minWait=5; ambients[1].maxWait=15;
-            ambients[2].snd=makeAmbientCrickets();ambients[2].loaded=true; ambients[2].minWait=2; ambients[2].maxWait=6;
+            ambients[0].snd=makeAmbientWind();    ambients[0].loaded=true; ambients[0].minWait=3; ambients[0].maxWait=8;  ambients[0].volume=0.18f;
+            ambients[1].snd=makeAmbientOwl();     ambients[1].loaded=true; ambients[1].minWait=5; ambients[1].maxWait=15; ambients[1].volume=0.20f;
+            ambients[2].snd=makeAmbientCrickets();ambients[2].loaded=true; ambients[2].minWait=2; ambients[2].maxWait=6;  ambients[2].volume=0.14f;
             break;
         case 5: case 9:
-            ambients[0].snd=makeAmbientWind();    ambients[0].loaded=true; ambients[0].minWait=4; ambients[0].maxWait=10;
-            ambients[1].snd=makeAmbientEcho();    ambients[1].loaded=true; ambients[1].minWait=8; ambients[1].maxWait=18;
+            ambients[0].snd=makeAmbientWind();    ambients[0].loaded=true; ambients[0].minWait=4; ambients[0].maxWait=10; ambients[0].volume=0.18f;
+            ambients[1].snd=makeAmbientEcho();    ambients[1].loaded=true; ambients[1].minWait=8; ambients[1].maxWait=18; ambients[1].volume=0.16f;
             break;
         case 6:
-            ambients[0].snd=makeAmbientRain();    ambients[0].loaded=true; ambients[0].minWait=1; ambients[0].maxWait=3;
-            ambients[1].snd=makeAmbientEcho();    ambients[1].loaded=true; ambients[1].minWait=4; ambients[1].maxWait=12;
+            ambients[0].snd=makeAmbientRain();    ambients[0].loaded=true; ambients[0].minWait=1; ambients[0].maxWait=3;  ambients[0].volume=0.15f;
+            ambients[1].snd=makeAmbientEcho();    ambients[1].loaded=true; ambients[1].minWait=4; ambients[1].maxWait=12; ambients[1].volume=0.16f;
             break;
         case 8:
-            ambients[0].snd=makeAmbientEcho();    ambients[0].loaded=true; ambients[0].minWait=3; ambients[0].maxWait=9;
-            ambients[1].snd=makeAmbientWind();    ambients[1].loaded=true; ambients[1].minWait=6; ambients[1].maxWait=15;
+            ambients[0].snd=makeAmbientEcho();    ambients[0].loaded=true; ambients[0].minWait=3; ambients[0].maxWait=9;  ambients[0].volume=0.16f;
+            ambients[1].snd=makeAmbientWind();    ambients[1].loaded=true; ambients[1].minWait=6; ambients[1].maxWait=15; ambients[1].volume=0.18f;
             break;
         case 10:
-            ambients[0].snd=makeAmbientLavaBubble(); ambients[0].loaded=true; ambients[0].minWait=1; ambients[0].maxWait=4;
-            ambients[1].snd=makeAmbientLavaBubble(); ambients[1].loaded=true; ambients[1].minWait=2; ambients[1].maxWait=6;
+            ambients[0].snd=makeAmbientLavaBubble(); ambients[0].loaded=true; ambients[0].minWait=1; ambients[0].maxWait=4; ambients[0].volume=0.22f;
+            ambients[1].snd=makeAmbientLavaBubble(); ambients[1].loaded=true; ambients[1].minWait=2; ambients[1].maxWait=6; ambients[1].volume=0.22f;
             break;
         case 1: case 2:
-            ambients[0].snd=makeAmbientMachineHum(); ambients[0].loaded=true; ambients[0].minWait=2; ambients[0].maxWait=5;
+            ambients[0].snd=makeAmbientMachineHum(); ambients[0].loaded=true; ambients[0].minWait=2; ambients[0].maxWait=5; ambients[0].volume=0.12f;
             break;
         default:
-            ambients[0].snd=makeAmbientWind();    ambients[0].loaded=true; ambients[0].minWait=5; ambients[0].maxWait=12;
+            ambients[0].snd=makeAmbientWind();    ambients[0].loaded=true; ambients[0].minWait=5; ambients[0].maxWait=12; ambients[0].volume=0.18f;
+    }
+    for (int i = 0; i < kAmbSlots; ++i) {
+        if (ambients[i].loaded) {
+            SetSoundVolume(ambients[i].snd, ambients[i].volume * sfxVolume);
+        }
     }
 }
 

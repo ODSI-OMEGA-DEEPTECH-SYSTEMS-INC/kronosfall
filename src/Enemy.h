@@ -82,6 +82,7 @@ public:
 
     // Hit flash
     float   hitFlashTimer     = 0.0f;
+    float   empShockTimer     = 0.0f;
 
     // Knockback / strafe AI
     Vector2 knockback    = {0, 0};

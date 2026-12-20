@@ -24,6 +24,10 @@ void Game::update(float dt) {
             botController.addLog(TextFormat("Nivel final %d, kills %d", player.level, totalKills));
             botController.writeReport("bot_report_VITORIA.txt");
         }
+        // Choose one of 3 canonical endings with 1 / 2 / 3
+        if (IsKeyPressed(KEY_ONE))   { selectedEnding = 0; endingChosen = true; audio.playPickup(); }
+        if (IsKeyPressed(KEY_TWO))   { selectedEnding = 1; endingChosen = true; audio.playPickup(); }
+        if (IsKeyPressed(KEY_THREE)) { selectedEnding = 2; endingChosen = true; audio.playPickup(); }
         // Apos 2s: N = New Game+ (mantem o personagem, mundo recomeca mais
         // duro, boss final vira o Leviathan) ou ENTER volta ao menu principal
         if (victoryTimer > 2.0f && IsKeyPressed(KEY_N)) {
@@ -207,6 +211,88 @@ void Game::update(float dt) {
     player.petDrone        = store.ownsItem("pet_drone");
     craftingSystem.update(dt);
 
+    // Pet Drone AI (active when player owns pet_drone): orbit, loot magnet, auto plasma bolt
+    if (player.petDrone) {
+        petDroneAngle += dt * 2.2f;
+        petDronePos = { player.position.x + std::cos(petDroneAngle) * 58.0f,
+                        player.position.y + std::sin(petDroneAngle) * 58.0f };
+        for (auto& it : items) {
+            if (it.pickedUp || it.pickupDelay > 0.0f) continue;
+            float d = Vector2Distance(petDronePos, it.position);
+            if (d < 240.0f && d > 8.0f) {
+                Vector2 dir = Vector2Normalize(Vector2Subtract(player.position, it.position));
+                it.position.x += dir.x * 380.0f * dt;
+                it.position.y += dir.y * 380.0f * dt;
+            }
+        }
+        for (auto& o : xpOrbs) {
+            float d = Vector2Distance(petDronePos, o.position);
+            if (d < 240.0f && d > 8.0f) {
+                Vector2 dir = Vector2Normalize(Vector2Subtract(player.position, o.position));
+                o.position.x += dir.x * 420.0f * dt;
+                o.position.y += dir.y * 420.0f * dt;
+            }
+        }
+        petDroneShootCD = std::max(0.0f, petDroneShootCD - dt);
+        if (petDroneShootCD <= 0.0f && !enemies.empty()) {
+            const Enemy* target = nullptr;
+            float bestD = 360.0f;
+            for (const auto& e : enemies) {
+                if (e.isDead()) continue;
+                float d = Vector2Distance(petDronePos, e.position);
+                if (d < bestD) { bestD = d; target = &e; }
+            }
+            if (target) {
+                Vector2 dir = Vector2Subtract(target->position, petDronePos);
+                projectiles.emplace_back(petDronePos, dir, 14.0f + player.level * 2.0f,
+                                         420.0f, 580.0f, Color{0, 255, 220, 255});
+                petDroneShootCD = 1.6f;
+            }
+        }
+    }
+
+    // Open-World dynamic events (Hack Terminal, Kronos Convoy, Elite Bounty)
+    if (openWorldMode) {
+        int evCredits = 0, evXP = 0;
+        bool evDrop = false, evWave = false;
+        Vector2 evDropPos = {0, 0}, evWavePos = {0, 0};
+        worldEvents.update(dt, player.position, inSafeZone(player.position),
+                           evCredits, evXP, evDrop, evDropPos, evWave, evWavePos);
+        if (evWave) {
+            if (worldEvents.current.type == WorldEventType::HackTerminal) {
+                for (int k = 0; k < 4; ++k) {
+                    float a = k * 1.5708f;
+                    Vector2 sp = { evWavePos.x + std::cos(a) * 180.0f, evWavePos.y + std::sin(a) * 180.0f };
+                    if (!inSafeZone(sp) && !isBlocked(sp)) {
+                        enemies.emplace_back(sp, EnemyType::Scout);
+                        applyEnemyScaling(enemies.back());
+                    }
+                }
+            } else {
+                EnemyType bt = (worldEvents.current.type == WorldEventType::KronosConvoy)
+                               ? EnemyType::Tank : EnemyType::OrcCibernetico;
+                enemies.emplace_back(evWavePos, bt);
+                Enemy& target = enemies.back();
+                target.makeElite(1);
+                applyEnemyScaling(target);
+                target.health *= 1.8f;
+                target.maxHealth *= 1.8f;
+            }
+        }
+        if (evCredits > 0 || evXP > 0) {
+            player.credits += evCredits;
+            totalCreditsEarned += evCredits;
+            player.addXP(evXP);
+            audio.playLevelUp();
+            showStoryBanner(Loc::tr("event.complete", "EVENTO CONCLUÍDO!"),
+                            TextFormat("+$%d  +%d XP", evCredits, evXP), 3.5f);
+        }
+        if (evDrop) {
+            items.push_back(Item::createEliteDrop(evDropPos));
+            particles.spawnLevelUp(evDropPos);
+        }
+    }
+
     // SlowMo timer (boss kill cinematic) — computed ONCE and applied to all gameplay updates
     float effectiveDt = dt;
     if (slowMoTimer > 0.0f) {
@@ -371,9 +457,7 @@ void Game::update(float dt) {
             owWarFlash -= dt;
             if (owWarFlash <= 0.0f) {
                 if (shakeTimer <= 0.01f) triggerShake(1.8f, 0.22f);
-                SetSoundVolume(audio.sfxExplosionBig, 0.12f);
-                PlaySound(audio.sfxExplosionBig);
-                SetSoundVolume(audio.sfxExplosionBig, 1.0f);
+                audio.playDistantExplosion();
             }
         }
         owWarTimer -= dt;
@@ -1259,6 +1343,7 @@ void Game::update(float dt) {
                 achievements.onKill(totalKills);
                 achievements.onKillStreak(player.killStreak.count);
                 totalKillsEver++;
+                if (openWorldMode) worldEvents.notifyTargetEnemyKilled(it->position);
 
                 // VITORIA — o Nucleo KRONOS foi destruido
                 if (it->isFinalBoss) {
@@ -1522,6 +1607,17 @@ void Game::handleInput(float dt) {
         bool      crafted  = false;
         if (IsKeyPressed(KEY_ENTER) && !craftingSystem.crafting)
             crafted = craftingSystem.tryCraft(player.inventory, outEquip, outItem, gotEquip);
+        // [F] Re-roll affixes on currently equipped weapon
+        if (IsKeyPressed(KEY_F) && !craftingSystem.crafting) {
+            if (CraftingSystem::rerollEquipment(player.equippedWeapon, player.credits)) {
+                player.applyEquipmentStats();
+                audio.playLevelUp();
+                particles.spawnLevelUp(player.position);
+                triggerPlayerSpeech("Afixos reforjados!", 2.0f);
+            } else {
+                triggerPlayerSpeech("Precisa de arma equipada e créditos suficientes.", 2.2f);
+            }
+        }
         {
             Vector2 vm = virtualizeMousePos(GetMousePosition());
             bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
@@ -1692,24 +1788,81 @@ void Game::handleInput(float dt) {
         tutorial.onPlayerMoved();
     }
 
-    // CORRER (segurar SHIFT via InputMap) e PULAR (ESPAÇO)
+    // CORRER (segurar SHIFT via InputMap), PULAR (ESPAÇO) e DASH direcional com Perfect Dodge
     player.sprinting = input.isPressed(Action::Sprint);
     if (!dialogOpen && input.isPressedOnce(Action::Jump)) { player.startJump(); audio.playFootstep(); }
     bool airborne = player.isJumping && player.jumpZ > 8.0f;
 
-    // WASD (disabled while dialogue is open)
+    // Gamepad support (Xbox / DualSense / Steam Deck)
+    Vector2 padMove = {0.0f, 0.0f};
+    bool padDash = false, padAttack = false, padSkill[6] = {};
+    if (IsGamepadAvailable(0)) {
+        float lx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
+        float ly = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
+        if (std::fabs(lx) > 0.18f) padMove.x = lx;
+        if (std::fabs(ly) > 0.18f) padMove.y = ly;
+        float rx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_X);
+        float ry = GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_Y);
+        if (rx * rx + ry * ry > 0.15f) {
+            mouseWorld = { player.position.x + rx * 280.0f, player.position.y + ry * 280.0f };
+        }
+        padDash   = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+        padAttack = IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_1) ||
+                    IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_2);
+        padSkill[0] = padAttack;
+        padSkill[1] = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
+        padSkill[2] = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_UP);
+        padSkill[3] = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1);
+        padSkill[4] = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_TRIGGER_2);
+        padSkill[5] = IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_UP);
+        if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT)) { paused = true; return; }
+    }
+
+    // WASD + Gamepad movement (disabled while dialogue is open)
+    Vector2 moveInput = {0, 0};
     if (!dialogOpen) {
-        Vector2 wasd = {0, 0};
-        if (input.isPressed(Action::MoveUp))    wasd.y -= 1.0f;
-        if (input.isPressed(Action::MoveDown))  wasd.y += 1.0f;
-        if (input.isPressed(Action::MoveLeft))  wasd.x -= 1.0f;
-        if (input.isPressed(Action::MoveRight)) wasd.x += 1.0f;
-        float wlen = std::sqrt(wasd.x*wasd.x + wasd.y*wasd.y);
-        if (wlen > 0.0f) {
-            if (airborne) player.move(wasd, dt);
-            else          movePlayerWithSlide(wasd, dt);
+        if (input.isPressed(Action::MoveUp))    moveInput.y -= 1.0f;
+        if (input.isPressed(Action::MoveDown))  moveInput.y += 1.0f;
+        if (input.isPressed(Action::MoveLeft))  moveInput.x -= 1.0f;
+        if (input.isPressed(Action::MoveRight)) moveInput.x += 1.0f;
+        moveInput.x += padMove.x;
+        moveInput.y += padMove.y;
+        float wlen = std::sqrt(moveInput.x * moveInput.x + moveInput.y * moveInput.y);
+        if (wlen > 1.0f) { moveInput.x /= wlen; moveInput.y /= wlen; wlen = 1.0f; }
+
+        // Directional Dash (CTRL/V/Gamepad B) with Hades-style Perfect Dodge!
+        if (input.isPressedOnce(Action::Dash) || padDash) {
+            Vector2 ddir = (wlen > 0.1f) ? moveInput : Vector2Subtract(mouseWorld, player.position);
+            Vector2 escTmp = {0, 0};
+            bool inDanger = botController.findDangerEscape(player.position, escTmp);
+            if (!inDanger) {
+                for (const auto& ep : enemyProjectiles) {
+                    if (ep.active && Vector2Distance(ep.position, player.position) < 120.0f) {
+                        inDanger = true;
+                        break;
+                    }
+                }
+            }
+            if (player.triggerDash(ddir, inDanger)) {
+                audio.playFootstep();
+                particles.spawnHit(player.position, inDanger ? Color{255, 220, 60, 255} : Color{0, 235, 255, 255}, inDanger ? 14 : 6);
+                if (inDanger) {
+                    slowMoTimer = 0.32f;
+                    audio.playCritHit();
+                    triggerShake(3.5f, 0.16f);
+                    damageNumbers.push_back({player.position, 0.0f, Color{255, 220, 60, 255}, 1.3f,
+                                             Loc::tr("hud.perfect_dodge", "ESQUIVA PERFEITA!")});
+                }
+            }
+        }
+
+        if (wlen > 0.0f && player.dashTimer <= 0.0f) {
+            if (airborne) player.move(moveInput, dt);
+            else          movePlayerWithSlide(moveInput, dt);
             hasTarget = false;
             tutorial.onPlayerMoved();
+        } else if (player.dashTimer > 0.0f) {
+            movePlayerWithSlide(player.dashDir, dt);
         }
     }
 
@@ -1821,8 +1974,8 @@ void Game::handleInput(float dt) {
         if (playerSpeechTimer <= 0.3f) triggerPlayerSpeech("Laser ativo!", 1.5f);
     }
 
-    // Skill 2 - EMP Area
-    if (input.isPressedOnce(Action::Skill2) && player.skills[1].isReady()) {
+    // Skill 2 - EMP Area (applies empShockTimer = 5.0s for Chain Overload synergy!)
+    if ((input.isPressedOnce(Action::Skill2) || padSkill[1]) && player.skills[1].isReady()) {
         player.useSkill(1, mouseWorld);
         tutorial.onSkillUsed();
         float empDmg = player.skills[1].damage * (player.isOverloaded() ? 1.5f : 1.0f);
@@ -1830,6 +1983,7 @@ void Game::handleInput(float dt) {
             if (enemy.isDead()) continue;
             if (Vector2Distance(player.position, enemy.position) <= player.skills[1].range) {
                 enemy.takeDamage(empDmg);
+                enemy.empShockTimer = 5.0f;
                 enemy.applyKnockback({enemy.position.x - player.position.x,
                                       enemy.position.y - player.position.y}, 300.0f);
                 particles.spawnHit(enemy.position, YELLOW, 10);

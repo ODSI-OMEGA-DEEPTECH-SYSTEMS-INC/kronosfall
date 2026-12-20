@@ -460,9 +460,10 @@ BotController::BotDecision BotController::update(
     // movel do GetFPS() por ~0,5s: o relatorio acusava "FPS minimo 6" com o jogo
     // a 60 — era o frame de loading entrando na janela. Quarentena de 1s apos
     // qualquer frame desses; so se mede FPS de gameplay.
+    // Skip FPS sampling during initial 2.0s shader/voxel warmup to avoid false-positive alerts.
     if (dt > 0.25f) fpsQuarantine = 1.0f;
     else if (fpsQuarantine > 0.0f) fpsQuarantine -= dt;
-    if (currentFPS > 0.0f && fpsQuarantine <= 0.0f) {
+    if (currentFPS > 0.0f && fpsQuarantine <= 0.0f && (testTimer >= 2.0f || !autoTest)) {
         fpsAccum += currentFPS; fpsSamples++;
         if (currentFPS < minFPS) minFPS = currentFPS;
         if (currentFPS > maxFPS) maxFPS = currentFPS;

@@ -3,6 +3,7 @@
 #include "SkillTree.h"
 #include <cmath>
 #include <string>
+#include <algorithm>
 extern bool g_voxelCapture;
 
 Player::Player() {
@@ -169,6 +170,26 @@ void Player::update(float dt) {
         velocity.y -= velocity.y * drag;
     }
     moveRequested = false;
+
+    // Dash timers, velocity override and ghost trail
+    if (dashCooldown > 0.0f) dashCooldown = std::max(0.0f, dashCooldown - dt);
+    if (perfectDodgeBuffTimer > 0.0f) perfectDodgeBuffTimer = std::max(0.0f, perfectDodgeBuffTimer - dt);
+    if (dashTimer > 0.0f) {
+        dashTimer = std::max(0.0f, dashTimer - dt);
+        velocity.x = dashDir.x * dashSpeed;
+        velocity.y = dashDir.y * dashSpeed;
+        dashGhostTimer -= dt;
+        if (dashGhostTimer <= 0.0f) {
+            dashGhostTimer = 0.03f;
+            if (dashGhosts.size() >= 8) dashGhosts.erase(dashGhosts.begin());
+            dashGhosts.push_back({position, 0.72f, (float)facing});
+        }
+    }
+    for (auto it = dashGhosts.begin(); it != dashGhosts.end(); ) {
+        it->alpha -= dt * 3.8f;
+        if (it->alpha <= 0.0f) it = dashGhosts.erase(it);
+        else ++it;
+    }
 
     // Avanca a animacao de caminhada pela velocidade real (anima mesmo na inercia)
     {
@@ -1409,7 +1430,38 @@ float Player::getEffectiveDamage() const {
                         * SkillTree::statsFor(perkMask).weaponMult;
 }
 
+bool Player::triggerDash(Vector2 dir, bool inDanger) {
+    if (dashCooldown > 0.0f || dashTimer > 0.0f) return false;
+    float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+    if (len > 0.001f) {
+        dashDir = {dir.x / len, dir.y / len};
+    } else {
+        dashDir = {(float)(facing >= 0 ? 1 : -1), 0.0f};
+    }
+    if (dashDir.x > 0.05f) facing = 1;
+    else if (dashDir.x < -0.05f) facing = -1;
+    dashTimer = dashDuration;
+    dashCooldown = 1.25f;
+    dashGhostTimer = 0.03f;
+    iFramesTimer = std::max(iFramesTimer, 0.28f);
+    if (dashGhosts.size() >= 8) dashGhosts.erase(dashGhosts.begin());
+    dashGhosts.push_back({position, 0.72f, (float)facing});
+    if (inDanger) {
+        perfectDodgeBuffTimer = 3.0f;
+    }
+    return true;
+}
+
+bool Player::consumePerfectDodgeBuff() {
+    if (perfectDodgeBuffTimer > 0.0f) {
+        perfectDodgeBuffTimer = 0.0f;
+        return true;
+    }
+    return false;
+}
+
 float Player::getCritChance() const {
+    if (perfectDodgeBuffTimer > 0.0f) return 1.0f;
     float c = 0.05f;
     if (!equippedWeapon.isEmpty())  c += equippedWeapon.bonusCrit;
     if (!equippedArmor.isEmpty())   c += equippedArmor.bonusCrit;

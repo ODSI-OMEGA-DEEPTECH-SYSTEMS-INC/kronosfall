@@ -9,6 +9,7 @@
 #include <sstream>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <algorithm>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -97,14 +98,43 @@ static std::vector<std::string> splitPipe(const std::string& s) {
     return parts;
 }
 
+static std::string resolveSavesDir() {
+    std::error_code ec;
+    // Prefer portable CWD ./saves (tests, CI, portable zip). Fall back to user data dir
+    // when installed in a read-only location such as Program Files.
+    if (std::filesystem::create_directories("saves", ec) || std::filesystem::is_directory("saves", ec)) {
+        std::ofstream probe("saves/.write_probe", std::ios::out | std::ios::trunc);
+        if (probe.is_open()) {
+            probe.close();
+            std::filesystem::remove("saves/.write_probe", ec);
+            return "saves";
+        }
+    }
+#ifdef _WIN32
+    if (const char* appdata = std::getenv("APPDATA"); appdata && appdata[0] != '\0') {
+        std::string dir = std::string(appdata) + "\\Kronosfall\\saves";
+        std::filesystem::create_directories(dir, ec);
+        if (!ec) return dir;
+    }
+#else
+    if (const char* home = std::getenv("HOME"); home && home[0] != '\0') {
+        std::string dir = std::string(home) + "/.local/share/kronosfall/saves";
+        std::filesystem::create_directories(dir, ec);
+        if (!ec) return dir;
+    }
+#endif
+    return "saves";
+}
+
 void SaveManager::ensureSavesDir() {
     std::error_code ec;
-    std::filesystem::create_directories("saves", ec);
+    std::filesystem::create_directories(resolveSavesDir(), ec);
 }
 
 std::string SaveManager::slotPath(int slot) {
-    if (!isValidSlot(slot)) return std::string("saves/darknet_slot_INVALID.txt");
-    return std::string("saves/darknet_slot") + std::to_string(slot) + ".txt";
+    std::string base = resolveSavesDir();
+    if (!isValidSlot(slot)) return base + "/darknet_slot_INVALID.txt";
+    return base + "/darknet_slot" + std::to_string(slot) + ".txt";
 }
 
 // ─── Equipment resolution ─────────────────────────────────────────────────────

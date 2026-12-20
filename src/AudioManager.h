@@ -5,7 +5,7 @@
 
 // Per-zone ambient sound slot
 struct AmbientSlot {
-    Sound snd;
+    Sound snd{};
     bool  loaded   = false;
     float timer    = 0.0f;
     float minWait  = 2.0f;
@@ -16,46 +16,46 @@ struct AmbientSlot {
 class AudioManager {
 public:
     // ── SFX ──────────────────────────────────────────────────────────────────
-    Sound sfxLaser;
-    Sound sfxEMP;
-    Sound sfxHit;
-    Sound sfxHitHeavy;
-    Sound sfxHitAlien;
-    Sound sfxExplosion;
-    Sound sfxExplosionBig;
-    Sound sfxPickup;
-    Sound sfxPickupCredits;
-    Sound sfxLevelUp;
-    Sound sfxShield;
-    Sound sfxPortal;
-    Sound sfxPortalClose;
-    Sound sfxFootstep;
-    Sound sfxMeleeSwing;
-    Sound sfxMeleeImpact;
-    Sound sfxAlienScream;
-    Sound sfxBossRoar;
-    Sound sfxChargeUp;
-    Sound sfxBurst;
-    Sound sfxRicochets[3];
+    Sound sfxLaser{};
+    Sound sfxEMP{};
+    Sound sfxHit{};
+    Sound sfxHitHeavy{};
+    Sound sfxHitAlien{};
+    Sound sfxExplosion{};
+    Sound sfxExplosionBig{};
+    Sound sfxPickup{};
+    Sound sfxPickupCredits{};
+    Sound sfxLevelUp{};
+    Sound sfxShield{};
+    Sound sfxPortal{};
+    Sound sfxPortalClose{};
+    Sound sfxFootstep{};
+    Sound sfxMeleeSwing{};
+    Sound sfxMeleeImpact{};
+    Sound sfxAlienScream{};
+    Sound sfxBossRoar{};
+    Sound sfxChargeUp{};
+    Sound sfxBurst{};
+    Sound sfxRicochets[3]{};
 
     // ── New SFX ──────────────────────────────────────────────────────────────
-    Sound sfxPlayerHurt;      // pain yelp
-    Sound sfxPlayerDeath;     // tragic descend
-    Sound sfxEvolve;          // transformation sweep
-    Sound sfxHeal;            // positive chime
-    Sound sfxItemRare;        // 3-harmonic chord
-    Sound sfxItemLegendary;   // 4-note epic fanfare
-    Sound sfxSkillUnlock;     // ascending unlock
-    Sound sfxAchievement;     // 3-note triumph
-    Sound sfxLavaBubble;      // gloopy bubble
-    Sound sfxGeyserErupt;     // hissing burst
-    Sound sfxLavaDmg;         // sizzle hit
-    Sound sfxGhostWail;       // ghost zone ambiance hit
-    Sound sfxThunder;         // storm crack
-    Sound sfxCritHit;         // critical hit crack
-    Sound sfxBossPhase;       // boss phase transition
-    Sound sfxPortalSuck;      // anomaly portal suction hum
-    Sound sfxDeathCry;        // grito de voz do personagem ao morrer
+    Sound sfxPlayerHurt{};      // pain yelp
+    Sound sfxPlayerDeath{};     // tragic descend
+    Sound sfxEvolve{};          // transformation sweep
+    Sound sfxHeal{};            // positive chime
+    Sound sfxItemRare{};        // 3-harmonic chord
+    Sound sfxItemLegendary{};   // 4-note epic fanfare
+    Sound sfxSkillUnlock{};     // ascending unlock
+    Sound sfxAchievement{};     // 3-note triumph
+    Sound sfxLavaBubble{};      // gloopy bubble
+    Sound sfxGeyserErupt{};     // hissing burst
+    Sound sfxLavaDmg{};         // sizzle hit
+    Sound sfxGhostWail{};       // ghost zone ambiance hit
+    Sound sfxThunder{};         // storm crack
+    Sound sfxCritHit{};         // critical hit crack
+    Sound sfxBossPhase{};       // boss phase transition
+    Sound sfxPortalSuck{};      // anomaly portal suction hum
+    Sound sfxDeathCry{};        // grito de voz do personagem ao morrer
 
     // ── Controles de mute (menu) ──────────────────────────────────────────────
     bool initialized  = false;
@@ -64,16 +64,24 @@ public:
     bool musicEnabled = true;   // trilha sonora
     bool allSoundOn   = true;   // todos os sons (master)
     bool voiceEnabled = true;   // sons/vozes de personagem
+    float masterVolume = 1.0f;
+    float musicVolume  = 0.7f;
+    float sfxVolume    = 0.85f;
+    float voiceVolume  = 0.9f;
     void setMusicEnabled(bool b);
     void setAllSoundOn(bool b);
     void setVoiceEnabled(bool b) { voiceEnabled = b; }
+    void setMasterVolume(float v);
+    void setMusicVolume(float v);
+    void setSfxVolume(float v);
+    void setVoiceVolume(float v);
     void playDeathCry() const;  // grito "estou morrendo" sintetizado
 
     // ── Music (expanded to all 11 zones + menu) ──────────────────────────────
     static constexpr int kNumZones = 11;
-    Music bgMusic[kNumZones];
+    Music bgMusic[kNumZones]{};
     bool  musicLoaded[kNumZones] = {};
-    Music menuMusic;
+    Music menuMusic{};
     bool  menuMusicLoaded = false;
     ZoneID currentMusicZone = ZoneID::LARuins;
     bool  inCombat  = false;
@@ -123,6 +131,7 @@ public:
     void playPlasmaShot()         const;
     void playShotgun()            const;
     void playExplosion(bool large) const;
+    void playDistantExplosion()    const;
     void playEnemyHit()           const;
     void playEnemyDeath(bool isBoss = false) const;
     void playPlayerHurt()         const;

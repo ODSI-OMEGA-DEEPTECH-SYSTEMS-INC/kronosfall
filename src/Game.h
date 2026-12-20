@@ -31,6 +31,9 @@
 #include "StoreClient.h"
 #include "GfxResource.h"
 #include "InputMap.h"
+#include "Loc.h"
+#include "UiFont.h"
+#include "WorldEvent.h"
 #include <vector>
 #include <string>
 #include <raylib.h>
@@ -440,7 +443,8 @@ private:
     GfxTexture m_whiteTex;   // textura 1x1 branca: voxels usam cor por vertice
     int    m_locLightDir = -1, m_locLightCol = -1, m_locAmbCol = -1, m_locCamPos = -1,
            m_locFogCol = -1, m_locFogStart = -1, m_locFogEnd = -1, m_locRim = -1,
-           m_locSpecK = -1, m_locWorldPer = -1;
+           m_locSpecK = -1, m_locWorldPer = -1,
+           m_locNumPtLights = -1, m_locPtLightPos = -1, m_locPtLightCol = -1;
     void   initWorldShader();
     void   applyWorldShader(Model& m) const;   // liga o shader no material do modelo
     void   applyWorldShader(GfxModel& m) const;
@@ -733,6 +737,35 @@ private:
     int   totalDeaths      = 0;
     float totalPlaytime    = 0.0f;
     int   zonesVisitedSet  = 0;  // bitmask of visited zone ids
+
+    // Evolution Wave systems: World Events, Pet Drone, Story Acts, Settings, Save Slots, Endings
+    WorldEventManager         worldEvents;
+    Vector2                   petDronePos       = {0.0f, 0.0f};
+    float                     petDroneAngle     = 0.0f;
+    float                     petDroneShootCD   = 0.0f;
+    std::vector<StoryActDef>  storyActs;
+    int                       lastStoryActShown = 0;
+
+    bool    showSettings      = false;
+    int     settingsTab       = 0;   // 0 = Audio & Language, 1 = Controls
+    int     settingsSelected  = 0;
+    int     rebindingAction   = -1;  // -1 = not capturing key
+
+    bool    showSaveSlots     = false;
+    int     saveSlotCursor    = 0;
+    int     deleteConfirmSlot = -1;
+    int     activeSaveSlot    = 0;
+
+    int     selectedEnding    = 0;
+    bool    endingChosen      = false;
+
+    void    updateSettingsMenu();
+    void    drawSettingsMenu() const;
+    void    loadUserSettings();
+    void    saveUserSettings() const;
+    void    updateSaveSlotsMenu();
+    void    drawSaveSlotsMenu() const;
+    void    triggerStoryActForPhase(int phase);
 
     // 3D Models and textures for realistic 3D graphics
     GfxModel m_houseModel;

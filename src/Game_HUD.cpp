@@ -55,8 +55,8 @@ void Game::drawHudAndOverlays() {
         DrawLine(hx+226-ac, hy, hx+226, hy+ac, aB);
         DrawLine(hx, hy+hh-ac, hx+ac, hy+hh, aB);
         DrawLine(hx+226-ac, hy+hh, hx+226, hy+hh-ac, aB);
-        DrawText(TextFormat("AMEACA  Lv %d", threatLevel), hx + 12, hy + 4, 14,
-                 Color{255, 90, 90, 255});
+        UiFont::draw(TextFormat("%s  Lv %d", Loc::tr("hud.threat", "AMEAÇA"), threatLevel), hx + 12, hy + 4, 14,
+                     Color{255, 90, 90, 255});
         if (activeMutator != WorldMutator::None) {
             float pulse = 0.6f + 0.4f * std::sin((float)GetTime() * 3.0f);
             DrawText(TextFormat("%s", mutatorName(activeMutator)), hx + 12, hy + 22, 12,
@@ -70,8 +70,8 @@ void Game::drawHudAndOverlays() {
 
     // Indicador de ZONA SEGURA no HUD (centro-topo)
     if (openWorldMode && inSafeZone(player.position)) {
-        const char* si = "ZONA SEGURA - prepare-se e construa sua base";
-        int siw = MeasureText(si, 16);
+        const char* si = Loc::tr("hud.safe_zone", "ZONA SEGURA - prepare-se e construa sua base");
+        int siw = UiFont::measure(si, 16);
         float pulse = 0.6f + 0.4f * std::sin((float)GetTime() * 3.0f);
         int szx = screenWidth/2 - siw/2 - 14, szy = 30;
         DrawRectangle(szx, szy, siw + 28, 26, ColorAlpha({6,18,28,255}, 0.9f));
@@ -84,7 +84,7 @@ void Game::drawHudAndOverlays() {
         DrawLine(szx+siw+28-szc, szy, szx+siw+28, szy+szc, szB);
         DrawLine(szx, szy+26-szc, szx+szc, szy+26, szB);
         DrawLine(szx+siw+28-szc, szy+26, szx+siw+28, szy+26-szc, szB);
-        DrawText(si, screenWidth/2 - siw/2, szy + 5, 16, ColorAlpha({0,255,180,255}, pulse));
+        UiFont::draw(si, screenWidth/2 - siw/2, szy + 5, 16, ColorAlpha({0,255,180,255}, pulse));
     }
     // Progresso da FASE (abates ate o portal) — objetivo sempre visivel.
     // Fora do CENTRO: dock na esquerda, sob o capitulo/zona (nada de pill no meio).
@@ -124,6 +124,12 @@ void Game::drawHudAndOverlays() {
 
     // Grupo / aliança (indicador sempre visível + painel com tecla O)
     drawPartyPanel();
+
+    // Open-world dynamic event tracker banner
+    if (openWorldMode) worldEvents.renderHUD(screenWidth, screenHeight);
+
+    // Settings overlay (F10)
+    if (showSettings) drawSettingsMenu();
 }
 
 void Game::drawUI() const {
@@ -545,6 +551,20 @@ void Game::drawSkillsPanel() const {
             DrawText(TextFormat("DMG %.0f", s.damage), sx+4, baseY + slotH - 17, 9,
                      ColorAlpha({255,120,120,255}, 0.75f));
     }
+
+    // Dash cooldown / Perfect Dodge badge right next to the skills bar
+    {
+        const int dx = baseX + totalW + 20;
+        const int dy = baseY + 18;
+        bool ready = (player.dashCooldown <= 0.0f && player.dashTimer <= 0.0f);
+        bool buff  = (player.perfectDodgeBuffTimer > 0.0f);
+        Color bc = buff ? Color{255, 220, 60, 255} : (ready ? C_cyan : ColorAlpha(WHITE, 0.35f));
+        DrawPanel(dx, dy, 68, 66, bc, 0.86f);
+        UiFont::draw(Loc::tr("hud.dash", "DASH"), dx + 12, dy + 8, 11, bc);
+        UiFont::draw("CTRL", dx + 16, dy + 25, 10, ColorAlpha(WHITE, 0.75f));
+        if (ready) UiFont::draw(Loc::tr("hud.ready", "PRONTO"), dx + 10, dy + 44, 10, bc);
+        else       UiFont::draw(TextFormat("%.1fs", player.dashCooldown), dx + 18, dy + 44, 10, Color{255, 160, 60, 255});
+    }
 }
 
 void Game::drawZoneInfo() const {
@@ -596,7 +616,7 @@ void Game::drawQuestHUD() const {
     DrawRectangle(px, py, 3, panH, ColorAlpha(C_gold, 0.85f));
 
     // Header
-    DrawText("MISSOES ATIVAS [J]", px + 8, py + 4, 12, ColorAlpha(C_gold, 0.95f));
+    UiFont::draw(Loc::tr("hud.quests", "MISSÕES ATIVAS [J]"), px + 8, py + 4, 12, ColorAlpha(C_gold, 0.95f));
     DrawLine(px + 4, py + 18, px + panW - 4, py + 18, ColorAlpha(C_gold, 0.3f));
 
     int ry = py + 22;
@@ -781,6 +801,18 @@ void Game::drawMinimap() const {
         float pulse = 0.55f + 0.45f * std::sin((float)GetTime() * 5.0f);
         DrawCircle(px, py, 5, ColorAlpha(Color{0,255,180,255}, pulse));
         DrawCircleLines(px, py, 8, ColorAlpha(Color{0,255,180,255}, 0.5f));
+    }
+
+    // Active open-world event blip on radar
+    if (openWorldMode && worldEvents.current.active) {
+        int ex = mapX + mx(worldEvents.current.position.x);
+        int ey = mapY + my(worldEvents.current.position.y);
+        float pulse = 0.55f + 0.45f * std::sin((float)GetTime() * 7.0f);
+        Color ec = (worldEvents.current.type == WorldEventType::HackTerminal) ? Color{0, 235, 255, 255}
+                 : (worldEvents.current.type == WorldEventType::KronosConvoy) ? Color{255, 160, 40, 255}
+                                                                              : Color{255, 215, 60, 255};
+        DrawCircle(ex, ey, 4, ColorAlpha(ec, pulse));
+        DrawCircleLines(ex, ey, 7, ColorAlpha(ec, 0.85f));
     }
 
     // NPCs

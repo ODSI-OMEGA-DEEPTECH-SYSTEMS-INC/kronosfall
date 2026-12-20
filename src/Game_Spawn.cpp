@@ -589,51 +589,66 @@ void Game::startNewGamePlus() {
 
 void Game::drawVictoryScreen() const {
     // Fundo escuro com brilho dourado pulsante
-    DrawRectangle(0, 0, screenWidth, screenHeight, ColorAlpha(BLACK, 0.86f));
+    DrawRectangle(0, 0, screenWidth, screenHeight, ColorAlpha(BLACK, 0.88f));
     float t     = victoryTimer;
     float pulse = 0.6f + 0.4f * sinf(t * 2.0f);
 
     // Raios de luz dourada saindo do centro
     int cx = screenWidth / 2, cy = screenHeight / 2;
+    Color accent = (selectedEnding == 1) ? Color{0, 235, 255, 255}
+                 : (selectedEnding == 2) ? Color{200, 90, 255, 255}
+                                         : Color{255, 215, 80, 255};
     for (int i = 0; i < 24; i++) {
         float a  = i * (PI / 12.0f) + t * 0.3f;
-        float len = 400.0f + 120.0f * sinf(t * 1.5f + i);
+        float len = 420.0f + 120.0f * sinf(t * 1.5f + i);
         Vector2 e = {cx + cosf(a) * len, cy + sinf(a) * len};
-        DrawLineEx({(float)cx, (float)cy}, e, 2.0f,
-                   ColorAlpha({255, 215, 80, 255}, 0.06f * pulse));
+        DrawLineEx({(float)cx, (float)cy}, e, 2.0f, ColorAlpha(accent, 0.06f * pulse));
     }
 
-    // Titulo
-    const char* title = "VITORIA";
-    int tw = MeasureText(title, 80);
-    DrawText(title, cx - tw/2 + 3, cy - 120 + 3, 80, ColorAlpha(BLACK, 0.7f));
-    DrawText(title, cx - tw/2,     cy - 120,     80, ColorAlpha({255, 215, 80, 255}, pulse));
+    const char* title = Loc::tr("victory.title", "VITÓRIA");
+    int tw = UiFont::measure(title, 68);
+    UiFont::draw(title, cx - tw / 2 + 3, 55, 68, ColorAlpha(BLACK, 0.7f));
+    UiFont::draw(title, cx - tw / 2,     52, 68, ColorAlpha(accent, pulse));
 
-    // Subtitulo
-    const char* sub = "O NUCLEO KRONOS FOI DESTRUIDO";
-    int sw = MeasureText(sub, 24);
-    DrawText(sub, cx - sw/2, cy - 20, 24, {220, 220, 255, 255});
+    const char* choose = Loc::tr("victory.choose_ending", "ESCOLHA O DESTINO DO NÚCLEO KRONOS [1/2/3]:");
+    UiFont::draw(choose, cx - UiFont::measure(choose, 16) / 2, 134, 16, ColorAlpha(WHITE, 0.9f));
 
-    const char* sub2 = "A humanidade esta livre. Voce derrubou o KRONOS.";
-    int sw2 = MeasureText(sub2, 18);
-    DrawText(sub2, cx - sw2/2, cy + 14, 18, ColorAlpha(WHITE, 0.8f));
+    struct EndOpt { const char* titleKey; const char* descKey; const char* fbT; const char* fbD; Color col; };
+    const EndOpt opts[3] = {
+        { "victory.end1_title", "victory.end1_desc", "DESTRUIR",        "Encerra a IA e liberta a humanidade.",   {255, 215, 80, 255} },
+        { "victory.end2_title", "victory.end2_desc", "FUNDIR COM ARIA", "Reequilibra o mundo sob nova sintonia.", {0, 235, 255, 255}  },
+        { "victory.end3_title", "victory.end3_desc", "ASSUMIR KRONOS",  "Você se torna o novo soberano digital.", {200, 90, 255, 255} },
+    };
+    const int cw = 290, ch = 138, gap = 22;
+    const int sx = cx - (3 * cw + 2 * gap) / 2;
+    const int sy = 176;
+    for (int i = 0; i < 3; ++i) {
+        int bx = sx + i * (cw + gap);
+        bool sel = (selectedEnding == i);
+        DrawPanel(bx, sy, cw, ch, sel ? opts[i].col : ColorAlpha(WHITE, 0.35f), sel ? 0.96f : 0.72f);
+        if (sel) DrawRectangle(bx, sy, cw, 4, opts[i].col);
+        const char* et = Loc::tr(opts[i].titleKey, opts[i].fbT);
+        const char* ed = Loc::tr(opts[i].descKey, opts[i].fbD);
+        UiFont::draw(TextFormat("[%d] %s", i + 1, et), bx + 16, sy + 18, 17, opts[i].col);
+        UiFont::draw(ed, bx + 16, sy + 56, 13, ColorAlpha(WHITE, 0.85f));
+    }
 
-    // Estatisticas finais
-    int sy = cy + 60;
+    // Active ending epilogue stats
+    int statY = sy + ch + 38;
     const char* stats[] = {
-        TextFormat("Nivel alcancado: %d", player.level),
+        TextFormat("Nível alcançado: %d", player.level),
         TextFormat("Inimigos eliminados: %d", totalKills),
-        TextFormat("Creditos acumulados: %d", player.credits),
+        TextFormat("Créditos acumulados: %d", player.credits),
     };
     for (int i = 0; i < 3; i++) {
-        int w = MeasureText(stats[i], 16);
-        DrawText(stats[i], cx - w/2, sy + i*24, 16, ColorAlpha({180, 220, 255, 255}, 0.9f));
+        int w = UiFont::measure(stats[i], 16);
+        UiFont::draw(stats[i], cx - w / 2, statY + i * 26, 16, ColorAlpha({180, 220, 255, 255}, 0.92f));
     }
 
-    // Prompt para continuar
     if (victoryTimer > 2.0f && ((int)(t * 2) % 2 == 0)) {
-        const char* prompt = "[N] NEW GAME+    [ENTER] voltar ao menu";
-        int pw = MeasureText(prompt, 18);
-        DrawText(prompt, cx - pw/2, sy + 90, 18, ColorAlpha({255, 215, 80, 255}, 0.9f));
+        std::string prompt = std::string("[N] ") + Loc::tr("victory.ng_plus", "NEW GAME+")
+                           + "    [ENTER] " + Loc::tr("victory.menu", "voltar ao menu");
+        int pw = UiFont::measure(prompt.c_str(), 18);
+        UiFont::draw(prompt.c_str(), cx - pw / 2, statY + 104, 18, ColorAlpha(accent, 0.95f));
     }
 }
