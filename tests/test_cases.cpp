@@ -6,6 +6,8 @@
 // doctest — por isso nao ha conflito com <windows.h> (ver tests/test_main.cpp).
 #include "CraftingSystem.h"
 #include "Enemy.h"
+#include "EnemyDirector.h"
+#include "EnemyProjectile.h"
 #include "Equipment.h"
 #include "SaveManager.h"
 #include "Player.h"
@@ -14,13 +16,40 @@
 #include "SkillTree.h"
 #include "Tilemap.h"
 #include "BotController.h"
+#include "AnomalyPortal.h"
+#include "BuildingSystem.h"
+#include "InfernoZone.h"
+#include "InputMap.h"
 
 #include <doctest/doctest.h>
 #include <raymath.h>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
 
 // Global definido em Game.cpp no jogo; Enemy.cpp referencia via `extern`.
 // Nos testes nao capturamos voxel, entao fica false.
 bool g_voxelCapture = false;
+
+// RAII temp working directory so SaveManager/InputMap tests never touch repo saves/.
+struct ScopedTempCwd {
+    std::filesystem::path prev;
+    std::filesystem::path dir;
+    ScopedTempCwd() {
+        prev = std::filesystem::current_path();
+        auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        dir = std::filesystem::temp_directory_path() / ("kronosfall_test_" + std::to_string(stamp));
+        std::filesystem::create_directories(dir / "saves");
+        std::filesystem::current_path(dir);
+    }
+    ~ScopedTempCwd() {
+        std::error_code ec;
+        std::filesystem::current_path(prev, ec);
+        std::filesystem::remove_all(dir, ec);
+    }
+};
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 static std::vector<Item> makeBag(ItemType t, int n) {
@@ -191,7 +220,8 @@ TEST_CASE("Equipment - custo de upgrade e canUpgrade") {
 
 // ── SaveManager: roundtrip V5 (slot) ─────────────────────────────────────────
 
-TEST_CASE("SaveManager - save/load roundtrip preserva estado completo (V7)") {
+TEST_CASE("SaveManager - save/load roundtrip preserva estado completo (V8)") {
+    ScopedTempCwd tmp;
     const int slot = 2;
     SaveManager::deleteSave(slot);
 
@@ -303,7 +333,8 @@ TEST_CASE("SaveManager - save/load roundtrip preserva estado completo (V7)") {
     CHECK_FALSE(SaveManager::hasSave(slot));
 }
 
-TEST_CASE("SaveManager - V4 legado carrega equipamento por nome de exibicao") {
+TEST_CASE("SaveManager - V4 legado carrega equipamento por nome e migra coordenadas (+8192)") {
+    ScopedTempCwd tmp;
     const int slot = 1;
     SaveManager::deleteSave(slot);
 
@@ -331,11 +362,15 @@ TEST_CASE("SaveManager - V4 legado carrega equipamento por nome de exibicao") {
     CHECK(loaded.equippedImplant.isEmpty());
     CHECK(loaded.level == 3);
     CHECK(loaded.credits == 500);
+    // Legacy < V8 saves migrate coordinates from (4096,4096) center to (12288,12288).
+    CHECK(loaded.position.x == doctest::Approx(10.0f + 8192.0f));
+    CHECK(loaded.position.y == doctest::Approx(20.0f + 8192.0f));
 
     SaveManager::deleteSave(slot);
 }
 
 TEST_CASE("SaveManager - valores de enum fora da faixa sao clampados") {
+    ScopedTempCwd tmp;
     const int slot = 2;
     SaveManager::deleteSave(slot);
 
@@ -360,12 +395,109 @@ TEST_CASE("SaveManager - valores de enum fora da faixa sao clampados") {
     CHECK(static_cast<int>(zone) <= static_cast<int>(ZoneID::InfernoZone));
     CHECK(loaded.evolutionPath == EvolutionPath::None);
     CHECK(static_cast<int>(loaded.getCharClass()) < static_cast<int>(CharacterClass::COUNT));
+    CHECK(loaded.position.x == doctest::Approx(10.0f + 8192.0f));
+    CHECK(loaded.position.y == doctest::Approx(20.0f + 8192.0f));
 
     SaveManager::deleteSave(slot);
     CHECK_FALSE(SaveManager::hasSave(slot));
 }
 
+TEST_CASE("SaveManager - V8 crafted eq, inventory reconstruction, exists(slot0), meta, corrupted checksum") {
+    ScopedTempCwd tmp;
+
+    CraftingSystem cs;
+    cs.buildRecipes();
+    REQUIRE(!cs.recipes.empty());
+    // Find a crafted weapon recipe whose name contains spaces.
+    Equipment crafted{};
+    for (const auto& r : cs.recipes) {
+        if (!r.resultEquip.isEmpty() && r.resultEquip.name.find(' ') != std::string::npos) {
+            crafted = r.resultEquip;
+            break;
+        }
+    }
+    REQUIRE(!crafted.isEmpty());
+    crafted.affixPrefix = "Flamejante";
+    crafted.affixSuffix = "do Tita";
+    crafted.bonusVampirism = 0.08f;
+    crafted.bonusCrit = 0.12f;
+
+    Player p;
+    p.applyClass(CharacterClass::Soldado);
+    p.position = {12288.0f, 12288.0f};
+    p.level = 5;
+    p.credits = 1337;
+    p.equipItem(crafted);
+    Item scrap{};
+    scrap.initFromType(ItemType::MetalScrap);
+    p.inventory.push_back(scrap);
+
+    SaveGameMeta meta;
+    meta.difficultyLevel = 2;
+    meta.totalDeaths = 1;
+    meta.bossesKilled = 3;
+    meta.ownedCosmetics = {"skin_neon", "pet_drone"};
+    meta.unlockedAchievements = {"first_kill", "boss_slayer"};
+    meta.tutorialActive = false;
+    meta.tutorialSkipped = true;
+    meta.tutorialStep = 4;
+    meta.zonesVisitedSet = 0x1F;
+    meta.threatLevel = 4;
+    meta.worldSeed = 424242u;
+
+    std::vector<Quest> qs;
+    SaveManager::save(p, qs, ZoneID::InfernoZone, 0, 12.0f, 55, 1, 3, 2, 2, 55, nullptr, 1, &meta);
+    CHECK(SaveManager::exists());
+    CHECK(SaveManager::hasSave(0));
+
+    Player loaded;
+    std::vector<Quest> loadedQs;
+    ZoneID z = ZoneID::LARuins;
+    SaveGameMeta loadedMeta;
+    REQUIRE(SaveManager::load(loaded, loadedQs, z, 0, nullptr, nullptr, nullptr, &loadedMeta));
+    CHECK(z == ZoneID::InfernoZone);
+    CHECK(loaded.equippedWeapon.id == crafted.id);
+    CHECK(loaded.equippedWeapon.name == crafted.name);
+    CHECK(loaded.equippedWeapon.affixPrefix == "Flamejante");
+    CHECK(loaded.equippedWeapon.bonusVampirism == doctest::Approx(0.08f));
+    CHECK(loaded.equippedWeapon.bonusCrit == doctest::Approx(0.12f));
+    REQUIRE(loaded.inventory.size() == 1);
+    CHECK(loaded.inventory[0].type == ItemType::MetalScrap);
+    CHECK_FALSE(loaded.inventory[0].name.empty());
+    CHECK(loadedMeta.ownedCosmetics.size() == 2);
+    CHECK(loadedMeta.unlockedAchievements.size() == 2);
+    CHECK(loadedMeta.tutorialSkipped);
+    CHECK(loadedMeta.tutorialStep == 4);
+    CHECK(loadedMeta.zonesVisitedSet == 0x1F);
+    CHECK(loadedMeta.threatLevel == 4);
+    CHECK(loadedMeta.worldSeed == 424242u);
+
+    // Corrupt a line in the save file and verify load() fails WITHOUT mutating live player!
+    {
+        std::string content;
+        {
+            std::ifstream in("saves/darknet_slot0.txt", std::ios::binary);
+            content.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        }
+        auto pos = content.find("credits 1337");
+        REQUIRE(pos != std::string::npos);
+        content.replace(pos, 12, "credits 9999");
+        std::ofstream out("saves/darknet_slot0.txt", std::ios::binary | std::ios::trunc);
+        out << content;
+    }
+
+    Player sentinel;
+    sentinel.level = 99;
+    sentinel.credits = 42;
+    sentinel.position = {555.0f, 666.0f};
+    CHECK_FALSE(SaveManager::load(sentinel, loadedQs, z, 0, nullptr, nullptr, nullptr, &loadedMeta));
+    CHECK(sentinel.level == 99);
+    CHECK(sentinel.credits == 42);
+    CHECK(sentinel.position.x == doctest::Approx(555.0f));
+}
+
 TEST_CASE("SaveManager - slot invalido nao cria arquivo estranho") {
+    ScopedTempCwd tmp;
     SaveManager::deleteSave(-1);
     SaveManager::deleteSave(999);
     // Nao deve existir arquivo com slot -1 ou 999.
@@ -416,7 +548,11 @@ TEST_CASE("Player - takeDamage respeita defesa e clampa em zero") {
     p.defense = 10.0f;
     p.takeDamage(50.0f);   // reducao de 10% -> 45 de dano efetivo
     CHECK(p.health == doctest::Approx(hp - 45.0f));
+    // i-frames block immediate follow-up hit within 0.18s
+    p.takeDamage(9999.0f);
+    CHECK(p.health == doctest::Approx(hp - 45.0f));
 
+    p.update(0.25f);       // expire i-frames
     p.takeDamage(9999.0f); // overkill
     CHECK(p.health == doctest::Approx(0.0f));
     CHECK(p.health <= 0.0f);
@@ -487,19 +623,17 @@ TEST_CASE("Tilemap - generate cria dimensoes corretas e paredes") {
 TEST_CASE("Tilemap - isWallAtPosition dentro e fora dos limites") {
     Tilemap tm;
     tm.generate(ZoneID::LARuins);
-    Vector2 inside = { tm.tileSize * 2.0f, tm.tileSize * 2.0f };
-    // nao garante que seja floor, mas nao deve crashar
-    bool r = tm.isWallAtPosition(inside);
-    (void)r;
+    // Outer border tile (0,0) is always a wall in closed maps.
+    CHECK(tm.isWallAtPosition({ tm.tileSize * 0.5f, tm.tileSize * 0.5f }));
 
-    // Mapa fechado: fora dos limites e considerado parede (nao pode sair).
-    Vector2 outside = { -1000.0f, -1000.0f };
-    CHECK(tm.isWallAtPosition(outside));
+    // Closed map: negative / out-of-bounds coords are walls.
+    CHECK(tm.isWallAtPosition({ -1.0f, -1.0f }));
+    CHECK(tm.isWallAtPosition({ -1000.0f, -1000.0f }));
 
-    // Mundo aberto: fora dos limites e chao livre.
+    // Open world: outside grid bounds is free floor.
     Tilemap ow;
     ow.generateOpenWorld();
-    CHECK_FALSE(ow.isWallAtPosition(outside));
+    CHECK_FALSE(ow.isWallAtPosition({ -1000.0f, -1000.0f }));
 }
 
 TEST_CASE("Tilemap - generateOpenWorld cria layout 3x3") {
@@ -715,8 +849,171 @@ TEST_CASE("BotController - findDangerEscape respeita shapes de setor e retangulo
     rect.range  = 300.0f;
     rect.width  = 100.0f;
     bot2.dangerZones.push_back(rect);
-    CHECK(bot2.findDangerEscape({150.0f, 20.0f}, esc));       // dentro do retangulo
-    CHECK_FALSE(bot2.findDangerEscape({150.0f, 200.0f}, esc)); // fora da largura
-    CHECK(bot2.findDangerEscape({-80.0f, 0.0f}, esc));        // atras ate metade (centrado)
-    CHECK_FALSE(bot2.findDangerEscape({-200.0f, 0.0f}, esc)); // atras do limite (range/2)
+    CHECK(bot2.findDangerEscape({150.0f, 20.0f}, esc));       // inside forward rect
+    CHECK_FALSE(bot2.findDangerEscape({150.0f, 200.0f}, esc)); // outside width
+    CHECK(bot2.findDangerEscape({280.0f, 0.0f}, esc));         // near front end (0..range)
+    CHECK_FALSE(bot2.findDangerEscape({-80.0f, 0.0f}, esc));   // behind origin (forward-offset)
+    CHECK_FALSE(bot2.findDangerEscape({340.0f, 0.0f}, esc));   // beyond range
+}
+
+// ── New Wave 4 Behavioral Tests ──────────────────────────────────────────────
+
+TEST_CASE("InputMap - int alt binding persistence, distinct strings, malformed load safety") {
+    ScopedTempCwd tmp;
+    InputMap im;
+    im.bind(Action::Interact, KEY_F, false);
+    im.bind(Action::Interact, KEY_G, true);
+    CHECK(im.getBindingString(Action::Interact) == "F / G");
+    CHECK(im.getBindingString(Action::MoveUp) != im.getBindingString(Action::MoveDown));
+
+    REQUIRE(im.save("saves/test_controls.cfg"));
+    InputMap loaded;
+    REQUIRE(loaded.load("saves/test_controls.cfg"));
+    CHECK(loaded.getBindingString(Action::Interact) == "F / G");
+
+    // Malformed values must not throw or crash.
+    std::unordered_map<std::string, std::string> bad = {
+        {"Interact_primary", "not_a_number"},
+        {"Interact_alt", "99999999999999999999"}
+    };
+    CHECK_NOTHROW(loaded.load(bad));
+}
+
+TEST_CASE("Enemy & EnemyProjectile - melee cooldown, single shootCooldown tick, Tier-3 speed, range/zero-dir") {
+    // Melee attackCooldown enforced for Zombie, Ghost, OmegaBoss.
+    for (EnemyType t : { EnemyType::Zombie, EnemyType::Ghost, EnemyType::OmegaBoss }) {
+        Enemy e({0, 0}, t);
+        float d1 = e.attackIfReady(0.016f, {1.0f, 0.0f});
+        CHECK(d1 > 0.0f);
+        float d2 = e.attackIfReady(0.016f, {1.0f, 0.0f});
+        CHECK(d2 == doctest::Approx(0.0f));
+    }
+
+    // Single shootCooldown decrement per update tick.
+    Enemy shooter({0, 0}, EnemyType::Shooter);
+    shooter.shootCooldown = 2.0f;
+    shooter.update(0.5f, {500.0f, 0.0f});
+    CHECK(shooter.shootCooldown == doctest::Approx(1.5f).epsilon(0.05));
+
+    // Tier-3 enemy evolves at aliveTimer >= 150s (T1@30s, T2@75s, T3@150s) with faster shootRate.
+    Enemy s1({0, 0}, EnemyType::Shooter);
+    float initialRate = s1.shootRate;
+    s1.update(31.0f, {500.0f, 0.0f});  // Tier 1
+    s1.update(45.0f, {500.0f, 0.0f});  // Tier 2 (76s)
+    s1.update(75.0f, {500.0f, 0.0f});  // Tier 3 (151s)
+    CHECK(s1.evolTier == 3);
+    CHECK(s1.shootRate < initialRate);
+
+    // EnemyProjectile custom maxRng > 380 and zero direction inactive.
+    EnemyProjectile longShot({0, 0}, {1, 0}, 10.0f, 100.0f, RED, 600.0f);
+    CHECK(longShot.active);
+    longShot.update(4.5f); // 450px > old 380px hardcoded cap
+    CHECK_FALSE(longShot.isOutOfRange());
+    longShot.update(2.0f); // 650px > 600px
+    CHECK(longShot.isOutOfRange());
+
+    EnemyProjectile zeroDir({0, 0}, {0, 0}, 10.0f, 100.0f, RED, 600.0f);
+    CHECK_FALSE(zeroDir.active);
+}
+
+TEST_CASE("AnomalySystem - consumeWaveCompleted fires once when wave clears") {
+    AnomalySystem as;
+    as.waveActive = true;
+    AnomalyPortal p;
+    p.setup({100, 100}, 1);
+    p.state = PortalState::Closed;
+    as.portals.push_back(p);
+
+    as.update(0.016f, {0, 0});
+    CHECK(as.consumeWaveCompleted());
+    CHECK_FALSE(as.consumeWaveCompleted()); // consumed!
+}
+
+TEST_CASE("BuildingSystem - healReady single-heal latch and level clamp on load") {
+    BuildingSystem bs;
+    Building med({0, 0}, BuildingType::MedBay);
+    med.built = true;
+    med.active = true;
+    med.healTimer = 0.0f;
+    med.healRate = 2.0f;
+    bs.buildings.push_back(med);
+
+    std::vector<Enemy*> noEnemies;
+    bs.update(2.1f, {10, 0}, nullptr, noEnemies); // arms healReady
+    float hp = 50.0f;
+    bs.healPlayerIfNear({10, 0}, hp, 200.0f);
+    CHECK(hp > 50.0f);
+    float afterFirst = hp;
+    bs.healPlayerIfNear({10, 0}, hp, 200.0f);
+    CHECK(hp == doctest::Approx(afterFirst)); // latched: no double heal
+
+    // Building level clamp [1,3] when loading out-of-range level using real BDG_V1 format.
+    std::vector<std::string> saveLines = {
+        "BDG_V1",
+        "buildingCount 2",
+        "bld 100.0 200.0 0 500.0 500.0 9 1 1.0 0.0 0 0.0 0.0 0.0 0.0 0.0",
+        "bld 300.0 400.0 1 200.0 200.0 -5 1 1.0 0.0 0 0.0 0.0 0.0 0.0 0.0"
+    };
+    REQUIRE(bs.load(saveLines));
+    REQUIRE(bs.buildings.size() == 2);
+    CHECK(bs.buildings[0].level == 3);
+    CHECK(bs.buildings[1].level == 1);
+}
+
+TEST_CASE("Player - crafting materials not consumed, Protocolo Imortal exact 0 HP, tryFuseItems updates cdFusionMult") {
+    Player p;
+    p.applyClass(CharacterClass::Soldado);
+    Item metal{}; metal.initFromType(ItemType::MetalScrap);
+    Item cara{};  cara.initFromType(ItemType::AlienCarapace);
+    p.inventory.push_back(metal);
+    p.inventory.push_back(cara);
+    CHECK_FALSE(p.useInventoryItem(0));
+    CHECK_FALSE(p.useInventoryItem(1));
+    CHECK(p.inventory.size() == 2);
+
+    // Protocolo Imortal (perk 11) must trigger when health reaches exact 0.0f.
+    p.perkMask = SkillTree::bit(11);
+    p.reviveReady = true;
+    p.health = 20.0f;
+    p.defense = 0.0f;
+    p.takeDamage(20.0f); // exact 0.0f before revive
+    CHECK_FALSE(p.reviveReady);
+    CHECK(p.health > 0.0f);
+
+    // tryFuseItems with 3 PlasmaCells lowers cdFusionMult and updates skill cooldown immediately.
+    Player p2;
+    p2.applyClass(CharacterClass::Soldado);
+    float oldCd = p2.skills[0].cooldown;
+    for (int i = 0; i < 3; ++i) {
+        Item cell{}; cell.initFromType(ItemType::PlasmaCell);
+        p2.inventory.push_back(cell);
+    }
+    REQUIRE(p2.tryFuseItems());
+    CHECK(p2.cdFusionMult < 1.0f);
+    CHECK(p2.skills[0].cooldown < oldCd);
+}
+
+TEST_CASE("InfernoZone - seed 0 guard and bounds safety") {
+    InfernoZoneSystem iz;
+    iz.generate(1200, 1200, 0u);
+    CHECK(iz.active);
+    CHECK_NOTHROW(iz.update(0.1f, {600.0f, 600.0f}, false));
+
+    InfernoZoneSystem izOW;
+    izOW.generateOpenWorld({12288.0f, 12288.0f}, 7540.0f, 1050.0f, 0u);
+    CHECK(izOW.active);
+    // Safe-zone center must never be in lava.
+    CHECK_FALSE(izOW.isInLava({12288.0f, 12288.0f}));
+}
+
+TEST_CASE("EnemyDirector - dmgAccum window reset and spawnWeight adaptation") {
+    EnemyDirector dir;
+    // Simulate a kiting player scoring kills with low damage taken (pressure < 0.25).
+    for (int i = 0; i < 3; ++i) {
+        dir.observe(0.1f, {0, 0}, 100.0f, 100.0f, i * 3, 5);
+        dir.observe(6.1f, {2500.0f, 0}, 99.0f, 100.0f, i * 3 + 3, 5);
+    }
+    CHECK(dir.profile().adaptLevel > 0);
+    CHECK(dir.profile().damageTaken >= 0.0f);
+    CHECK(dir.spawnWeight(true, false, false) > dir.spawnWeight(false, true, false));
 }
