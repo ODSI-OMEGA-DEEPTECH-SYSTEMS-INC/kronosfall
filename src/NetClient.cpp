@@ -1,8 +1,14 @@
-// NetClient — cliente WebSocket (RFC 6455) sobre Winsock, com thread de fundo.
-// winsock2/ws2tcpip ANTES de qualquer windows.h.
+// NetClient — WebSocket client (RFC 6455) over Winsock with background thread.
+#include "NetClient.h"
+
+#ifdef _WIN32
+// winsock2/ws2tcpip MUST be included before any windows.h header.
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include "NetClient.h"
+#include <bcrypt.h>
+#pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "bcrypt.lib")
+#endif
 
 #include <cstring>
 #include <cstdio>
@@ -10,20 +16,174 @@
 #include <cmath>
 #include <chrono>
 #include <random>
-#include <nlohmann/json.hpp>   // vendored em third_party/nlohmann/json.hpp
+#include <algorithm>
+#include <nlohmann/json.hpp>   // vendored in third_party/nlohmann/json.hpp
 
-#pragma comment(lib, "ws2_32.lib")
+// ── Parameters ───────────────────────────────────────────────────────────────
+static constexpr float  PEER_TIMEOUT  = 5.0f;   // expire peer after >5s without updates
+static constexpr float  SEND_PERIOD   = 0.1f;   // 10x/s
+static constexpr size_t MAX_OUT_QUEUE = 256;    // hard cap on outgoing queue
 
-// ── Parâmetros ───────────────────────────────────────────────────────────────
-static const float PEER_TIMEOUT = 5.0f;   // expira peer sem updates há >5s
-static const float SEND_PERIOD  = 0.1f;   // 10x/s
+// ── ASCII helpers ────────────────────────────────────────────────────────────
+static char asciiLower(char c) {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+}
 
-// ── Helpers de leitura JSON (nlohmann/json) ──────────────────────────────────
-// Mesmos defaults do parser manual anterior: chave ausente (ou com tipo
-// inesperado) retorna false e NAO altera `out` — quem chama inicializa com
-// 0 / "" antes, como antes. As mensagens do servidor sao objetos planos
-// (JSON.stringify), entao ler so as chaves de topo e equivalente a busca
-// por substring que o parser manual fazia.
+static std::string toLowerAscii(const std::string& s) {
+    std::string out = s;
+    for (char& c : out) c = asciiLower(c);
+    return out;
+}
+
+static bool hasCrlf(const std::string& s) {
+    return s.find('\r') != std::string::npos || s.find('\n') != std::string::npos;
+}
+
+static bool hasControlOrSpace(const std::string& s) {
+    for (unsigned char c : s) {
+        if (c <= 0x20 || c == 0x7f) return true;
+    }
+    return false;
+}
+
+static bool parsePortStrict(const std::string& s, int& outPort) {
+    if (s.empty() || s.size() > 5) return false;
+    int val = 0;
+    for (char c : s) {
+        if (c < '0' || c > '9') return false;
+        val = val * 10 + (c - '0');
+    }
+    if (val < 1 || val > 65535) return false;
+    outPort = val;
+    return true;
+}
+
+// ── Strict ws:// URL parser ──────────────────────────────────────────────────
+static bool parseWsUrl(const char* wsUrl, std::string& outHost, int& outPort, std::string& outPath) {
+    if (!wsUrl || !*wsUrl) {
+        outHost = "127.0.0.1";
+        outPort = 9000;
+        outPath = "/ws";
+        return true;
+    }
+
+    std::string u(wsUrl);
+    if (hasCrlf(u)) return false;
+
+    size_t schemeSep = u.find("://");
+    if (schemeSep == std::string::npos) return false;
+
+    std::string scheme = toLowerAscii(u.substr(0, schemeSep));
+    // Reject wss:// (no TLS in raw Winsock client) and any non-ws:// scheme.
+    if (scheme == "wss" || scheme != "ws") return false;
+
+    std::string rest = u.substr(schemeSep + 3);
+    // Strip URL fragment if present.
+    size_t hashPos = rest.find('#');
+    if (hashPos != std::string::npos) rest.resize(hashPos);
+
+    // Split host[:port] from path/query.
+    size_t slashPos = rest.find('/');
+    size_t queryPos = rest.find('?');
+    std::string hostport;
+    std::string path;
+    if (slashPos == std::string::npos && queryPos == std::string::npos) {
+        hostport = rest;
+        path = "/";
+    } else if (queryPos != std::string::npos && (slashPos == std::string::npos || queryPos < slashPos)) {
+        hostport = rest.substr(0, queryPos);
+        path = "/" + rest.substr(queryPos);
+    } else {
+        hostport = rest.substr(0, slashPos);
+        path = rest.substr(slashPos);
+    }
+
+    std::string host;
+    int port = 80; // RFC 6455 default port for ws://
+    if (!hostport.empty() && hostport.front() == '[') {
+        // Bracketed IPv6 literal: [::1] or [::1]:9000
+        size_t closeBracket = hostport.find(']');
+        if (closeBracket == std::string::npos) return false;
+        host = hostport.substr(1, closeBracket - 1);
+        if (closeBracket + 1 < hostport.size()) {
+            if (hostport[closeBracket + 1] != ':') return false;
+            if (!parsePortStrict(hostport.substr(closeBracket + 2), port)) return false;
+        }
+    } else {
+        size_t colon = hostport.find(':');
+        if (colon == std::string::npos) {
+            host = hostport;
+        } else {
+            // Reject ambiguous multiple colons outside brackets.
+            if (hostport.find(':', colon + 1) != std::string::npos) return false;
+            host = hostport.substr(0, colon);
+            if (!parsePortStrict(hostport.substr(colon + 1), port)) return false;
+        }
+    }
+
+    if (host.empty() || hasCrlf(host) || hasCrlf(path) ||
+        hasControlOrSpace(host) || hasControlOrSpace(path)) {
+        return false;
+    }
+
+    outHost = host;
+    outPort = port;
+    outPath = path;
+    return true;
+}
+
+// ── Public API (shared across platforms) ─────────────────────────────────────
+
+NetClient::~NetClient() { shutdown(); }
+
+bool NetClient::init(const char* myName, uint32_t myId, const char* wsUrl, const char* authToken) {
+    return init(myName, std::to_string(myId), wsUrl, authToken);
+}
+
+#ifndef _WIN32
+
+bool NetClient::init(const char*, const std::string&, const char*, const char*) {
+    shutdown();
+    enabled = false;
+    connected_ = false;
+    return false;
+}
+
+void NetClient::shutdown() {
+    running_ = false;
+    cv_.notify_all();
+    if (thread_.joinable()) thread_.join();
+    enabled = false;
+    connected_ = false;
+    std::lock_guard<std::mutex> lk(mtx_);
+    peersShared_.clear();
+    snapshot_.clear();
+    outQueue_.clear();
+    chatIn_.clear();
+    enemyDeathIn_.clear();
+}
+
+void NetClient::sendState(float, float, int, int, bool) {}
+void NetClient::joinParty(const std::string& room) {
+    if (room.empty()) return;
+    std::lock_guard<std::mutex> lk(mtx_);
+    room_ = room;
+    peersShared_.clear();
+}
+std::string NetClient::currentRoom() const {
+    std::lock_guard<std::mutex> lk(const_cast<std::mutex&>(mtx_));
+    return room_;
+}
+void NetClient::sendChat(const std::string&) {}
+std::vector<std::pair<std::string,std::string>> NetClient::drainChats() { return {}; }
+void NetClient::sendEnemyDeath(uint32_t) {}
+std::vector<uint32_t> NetClient::drainEnemyDeaths() { return {}; }
+void NetClient::poll(float) {}
+void NetClient::netThreadMain() {}
+
+#else // _WIN32
+
+// ── JSON helpers (nlohmann/json) ─────────────────────────────────────────────
 static bool jsonNumber(const nlohmann::json& j, const char* key, double& out) {
     auto it = j.find(key);
     if (it == j.end() || !it->is_number()) return false;
@@ -38,7 +198,32 @@ static bool jsonString(const nlohmann::json& j, const char* key, std::string& ou
     return true;
 }
 
-// ── Base64 (para Sec-WebSocket-Key) ──────────────────────────────────────────
+// Accepts an ID field as either string ("u_a1b2c3d4e5f6") or JSON number.
+static bool jsonIdString(const nlohmann::json& j, const char* key, std::string& out) {
+    auto it = j.find(key);
+    if (it == j.end()) return false;
+    if (it->is_string()) {
+        out = it->get<std::string>();
+        return !out.empty();
+    }
+    if (it->is_number_unsigned()) {
+        out = std::to_string(it->get<uint64_t>());
+        return true;
+    }
+    if (it->is_number_integer()) {
+        out = std::to_string(it->get<int64_t>());
+        return true;
+    }
+    if (it->is_number_float()) {
+        double v = it->get<double>();
+        if (!std::isfinite(v)) return false;
+        out = std::to_string(static_cast<int64_t>(v));
+        return true;
+    }
+    return false;
+}
+
+// ── Base64 (for Sec-WebSocket-Key / Sec-WebSocket-Accept) ────────────────────
 static std::string base64(const unsigned char* data, int len) {
     static const char* tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
@@ -55,7 +240,7 @@ static std::string base64(const unsigned char* data, int len) {
     return out;
 }
 
-// ── SHA1 (RFC 3174) — usado para validar Sec-WebSocket-Accept ────────────────
+// ── SHA1 (RFC 3174) — used to validate Sec-WebSocket-Accept ──────────────────
 static void sha1(const unsigned char* msg, size_t len, unsigned char digest[20]) {
     uint32_t h0 = 0x67452301, h1 = 0xEFCDAB89, h2 = 0x98BADCFE, h3 = 0x10325476, h4 = 0xC3D2E1F0;
     size_t total = ((len + 9 + 63) / 64) * 64;
@@ -97,39 +282,61 @@ static void sha1(const unsigned char* msg, size_t len, unsigned char digest[20])
     put(0, h0); put(4, h1); put(8, h2); put(12, h3); put(16, h4);
 }
 
-// GUID fixo do RFC 6455 para Sec-WebSocket-Accept.
 static const char WS_GUID[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-// Extrai um header da resposta HTTP (case-insensitive, sem espaços extras).
+// ASCII case-insensitive HTTP header extraction (handles nginx/HTTP2 lowercase headers).
 static std::string getHeader(const std::string& resp, const char* name) {
-    std::string needle = "\r\n";
-    needle += name;
-    needle += ":";
-    auto pos = resp.find(needle);
-    if (pos == std::string::npos) return "";
-    pos += needle.size();
-    while (pos < resp.size() && (resp[pos] == ' ' || resp[pos] == '\t')) ++pos;
-    auto end = resp.find("\r\n", pos);
-    if (end == std::string::npos) return "";
-    return resp.substr(pos, end - pos);
+    if (!name || !*name) return "";
+    size_t nameLen = std::strlen(name);
+    size_t lineStart = resp.find("\r\n");
+    while (lineStart != std::string::npos) {
+        lineStart += 2; // skip "\r\n"
+        size_t lineEnd = resp.find("\r\n", lineStart);
+        if (lineEnd == std::string::npos || lineEnd == lineStart) break; // end of headers
+
+        size_t lineLen = lineEnd - lineStart;
+        if (lineLen > nameLen && resp[lineStart + nameLen] == ':') {
+            bool match = true;
+            for (size_t i = 0; i < nameLen; ++i) {
+                if (asciiLower(resp[lineStart + i]) != asciiLower(name[i])) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                size_t valStart = lineStart + nameLen + 1;
+                while (valStart < lineEnd && (resp[valStart] == ' ' || resp[valStart] == '\t'))
+                    ++valStart;
+                size_t valEnd = lineEnd;
+                while (valEnd > valStart && (resp[valEnd - 1] == ' ' || resp[valEnd - 1] == '\t'))
+                    --valEnd;
+                return resp.substr(valStart, valEnd - valStart);
+            }
+        }
+        lineStart = lineEnd;
+    }
+    return "";
 }
 
-// Gerador aleatório seguro para máscaras WebSocket e Sec-WebSocket-Key.
-static std::mt19937& wsRng() {
-    static std::mt19937 rng(std::random_device{}());
-    return rng;
-}
-static unsigned char randomByte() {
-    return static_cast<unsigned char>(std::uniform_int_distribution<int>(0, 255)(wsRng()));
+// Cryptographic RNG for WebSocket masking keys and Sec-WebSocket-Key.
+static void randomBytes(unsigned char* out, size_t len) {
+    if (!out || len == 0) return;
+    NTSTATUS st = BCryptGenRandom(nullptr, out, static_cast<ULONG>(len),
+                                  BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    if (st == 0) return;
+    // Fallback to std::random_device if BCrypt fails.
+    std::random_device rd;
+    for (size_t i = 0; i < len; ++i) {
+        out[i] = static_cast<unsigned char>(rd() & 0xff);
+    }
 }
 
-// ── Envia todos os bytes (lida com sends parciais) ───────────────────────────
 static bool sendAll(SOCKET s, const char* data, int len) {
     int sent = 0;
     while (sent < len) {
         int n = send(s, data + sent, len - sent, 0);
-        if (n == SOCKET_ERROR) {
-            if (WSAGetLastError() == WSAEWOULDBLOCK) continue;
+        if (n <= 0) {
+            if (n == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK) continue;
             return false;
         }
         sent += n;
@@ -137,7 +344,6 @@ static bool sendAll(SOCKET s, const char* data, int len) {
     return true;
 }
 
-// ── Monta e envia um frame de TEXTO mascarado (cliente -> servidor) ───────────
 static bool wsSendText(SOCKET s, const std::string& payload) {
     std::string frame;
     frame.push_back((char)0x81); // FIN + opcode text
@@ -152,7 +358,8 @@ static bool wsSendText(SOCKET s, const std::string& payload) {
         frame.push_back((char)(0x80 | 127));
         for (int i = 7; i >= 0; --i) frame.push_back((char)((len >> (8 * i)) & 0xff));
     }
-    unsigned char mask[4] = { randomByte(), randomByte(), randomByte(), randomByte() };
+    unsigned char mask[4];
+    randomBytes(mask, sizeof(mask));
     frame.append((const char*)mask, 4);
     size_t base = frame.size();
     frame.resize(base + len);
@@ -161,47 +368,100 @@ static bool wsSendText(SOCKET s, const std::string& payload) {
     return sendAll(s, frame.data(), (int)frame.size());
 }
 
-// ── Envia um frame de controle (pong/close), mascarado e sem payload ─────────
 static bool wsSendControl(SOCKET s, unsigned char opcode, const std::string& payload) {
+    // RFC 6455 section 5.5: control frame payload MUST be <= 125 bytes.
+    size_t plen = payload.size() > 125 ? 125 : payload.size();
     std::string frame;
     frame.push_back((char)(0x80 | opcode));
-    frame.push_back((char)(0x80 | (payload.size() & 0x7f)));
-    unsigned char mask[4] = { randomByte(), randomByte(), randomByte(), randomByte() };
+    frame.push_back((char)(0x80 | (plen & 0x7f)));
+    unsigned char mask[4];
+    randomBytes(mask, sizeof(mask));
     frame.append((const char*)mask, 4);
     size_t base = frame.size();
-    frame.resize(base + payload.size());
-    for (size_t i = 0; i < payload.size(); ++i)
+    frame.resize(base + plen);
+    for (size_t i = 0; i < plen; ++i)
         frame[base + i] = (char)((unsigned char)payload[i] ^ mask[i % 4]);
     return sendAll(s, frame.data(), (int)frame.size());
 }
 
-NetClient::~NetClient() { shutdown(); }
+// Non-blocking connect with select() polling so shutdown() interrupts promptly.
+static bool connectInterruptible(SOCKET s, const sockaddr* addr, int addrLen,
+                                 const std::atomic<bool>& running, int timeoutMs) {
+    u_long nonBlocking = 1;
+    if (ioctlsocket(s, FIONBIO, &nonBlocking) != 0) return false;
 
-// ─── API pública ─────────────────────────────────────────────────────────────
+    int rc = connect(s, addr, addrLen);
+    if (rc == 0) {
+        u_long blocking = 0;
+        ioctlsocket(s, FIONBIO, &blocking);
+        return true;
+    }
+    if (WSAGetLastError() != WSAEWOULDBLOCK) return false;
 
-bool NetClient::init(const char* myName, uint32_t myId, const char* wsUrl, const char* authToken) {
-    myId_ = myId;
-    std::memset(myName_, 0, sizeof(myName_));
-    if (myName) std::strncpy(myName_, myName, sizeof(myName_) - 1);
-    if (authToken) token_ = authToken;
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (running.load()) {
+        auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) return false;
 
-    // Parse simples de ws://host:port/path
-    if (wsUrl && *wsUrl) {
-        std::string u = wsUrl;
-        // wss:// (TLS em WebSocket) não é suportado aqui: o NetClient é Winsock
-        // puro sem TLS. Se a URL pedir wss, recusa o init sem abrir thread.
-        if (u.rfind("wss://", 0) == 0) {
-            enabled = false;
+        fd_set wfds, efds;
+        FD_ZERO(&wfds);
+        FD_ZERO(&efds);
+        FD_SET(s, &wfds);
+        FD_SET(s, &efds);
+
+        timeval tv{};
+        tv.tv_sec  = 0;
+        tv.tv_usec = 50 * 1000; // 50ms slices to notice shutdown() promptly
+
+        int sel = select(0, nullptr, &wfds, &efds, &tv);
+        if (sel > 0) {
+            if (FD_ISSET(s, &efds)) return false;
+            if (FD_ISSET(s, &wfds)) {
+                int soErr = 0;
+                int soLen = sizeof(soErr);
+                if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char*)&soErr, &soLen) != 0 || soErr != 0)
+                    return false;
+                u_long blocking = 0;
+                ioctlsocket(s, FIONBIO, &blocking);
+                return true;
+            }
+        } else if (sel == SOCKET_ERROR) {
             return false;
         }
-        size_t s = u.find("://");
-        if (s != std::string::npos) u = u.substr(s + 3);
-        size_t slash = u.find('/');
-        std::string hostport = (slash == std::string::npos) ? u : u.substr(0, slash);
-        path_ = (slash == std::string::npos) ? "/" : u.substr(slash);
-        size_t colon = hostport.find(':');
-        if (colon == std::string::npos) { host_ = hostport; }
-        else { host_ = hostport.substr(0, colon); port_ = std::atoi(hostport.c_str() + colon + 1); }
+    }
+    return false;
+}
+
+// ─── Public API ──────────────────────────────────────────────────────────────
+
+bool NetClient::init(const char* myName, const std::string& myId,
+                     const char* wsUrl, const char* authToken) {
+    // Guard against re-init while a thread is still running (prevents std::terminate).
+    if (thread_.joinable() || running_.load()) shutdown();
+
+    std::string host, path;
+    int port = 80;
+    if (!parseWsUrl(wsUrl, host, port, path)) {
+        enabled = false;
+        return false;
+    }
+
+    std::string tok = authToken ? authToken : "";
+    if (hasCrlf(tok)) {
+        enabled = false;
+        return false;
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        myId_ = myId;
+        std::memset(myName_, 0, sizeof(myName_));
+        if (myName) std::strncpy(myName_, myName, sizeof(myName_) - 1);
+        host_  = host;
+        port_  = port;
+        path_  = path;
+        token_ = tok;
+        lastSend_ = std::chrono::steady_clock::now() - std::chrono::seconds(1);
     }
 
     running_ = true;
@@ -209,31 +469,37 @@ bool NetClient::init(const char* myName, uint32_t myId, const char* wsUrl, const
     try {
         thread_ = std::thread(&NetClient::netThreadMain, this);
     } catch (...) {
-        running_ = false; enabled = false; return false;
+        running_ = false;
+        enabled  = false;
+        return false;
     }
     return true;
 }
 
 void NetClient::shutdown() {
-    running_ = false;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        running_ = false;
+    }
+    cv_.notify_all();
     if (thread_.joinable()) thread_.join();
-    enabled   = false;
+    enabled    = false;
     connected_ = false;
     std::lock_guard<std::mutex> lk(mtx_);
     peersShared_.clear();
     snapshot_.clear();
     outQueue_.clear();
+    chatIn_.clear();
+    enemyDeathIn_.clear();
 }
 
 void NetClient::sendState(float x, float y, int charClass, int facing, bool moving) {
     if (!enabled) return;
-    // throttle real: usa relógio para não depender do dt do raylib
     auto now = std::chrono::steady_clock::now();
     float elapsed = std::chrono::duration<float>(now - lastSend_).count();
     if (elapsed < SEND_PERIOD) return;
     lastSend_ = now;
 
-    // anim_state compacto: "i"=idle, "wl"=andando p/ esquerda, "wr"=p/ direita
     const char* a = moving ? (facing < 0 ? "wl" : "wr") : "i";
     nlohmann::json j = {
         {"t", "state"},
@@ -246,15 +512,17 @@ void NetClient::sendState(float x, float y, int charClass, int facing, bool movi
     };
 
     std::lock_guard<std::mutex> lk(mtx_);
-    if (outQueue_.size() < 32) outQueue_.push_back(j.dump());
+    if (outQueue_.size() < MAX_OUT_QUEUE) outQueue_.push_back(j.dump());
 }
 
 void NetClient::joinParty(const std::string& room) {
     if (room.empty()) return;
     std::lock_guard<std::mutex> lk(mtx_);
     room_ = room;
-    peersShared_.clear();          // limpa peers da sala anterior
-    outQueue_.push_back(nlohmann::json{{"t", "join"}, {"room", room}}.dump());
+    peersShared_.clear();
+    if (outQueue_.size() < MAX_OUT_QUEUE) {
+        outQueue_.push_back(nlohmann::json{{"t", "join"}, {"room", room}}.dump());
+    }
 }
 
 std::string NetClient::currentRoom() const {
@@ -262,7 +530,6 @@ std::string NetClient::currentRoom() const {
     return room_;
 }
 
-// ── Chat ─────────────────────────────────────────────────────────────────────
 void NetClient::sendChat(const std::string& text) {
     if (!enabled || text.empty()) return;
     nlohmann::json j = {
@@ -271,12 +538,12 @@ void NetClient::sendChat(const std::string& text) {
         {"text", text.substr(0, 200)}
     };
     std::lock_guard<std::mutex> lk(mtx_);
-    if (outQueue_.size() < 32) outQueue_.push_back(j.dump());
+    if (outQueue_.size() < MAX_OUT_QUEUE) outQueue_.push_back(j.dump());
 }
 
-std::vector<std::pair<uint32_t,std::string>> NetClient::drainChats() {
+std::vector<std::pair<std::string,std::string>> NetClient::drainChats() {
     std::lock_guard<std::mutex> lk(mtx_);
-    std::vector<std::pair<uint32_t,std::string>> out(chatIn_.begin(), chatIn_.end());
+    std::vector<std::pair<std::string,std::string>> out(chatIn_.begin(), chatIn_.end());
     chatIn_.clear();
     return out;
 }
@@ -286,7 +553,7 @@ void NetClient::sendEnemyDeath(uint32_t enemyId) {
     char buf[64];
     std::snprintf(buf, sizeof(buf), "{\"t\":\"edeath\",\"id\":%u}", enemyId);
     std::lock_guard<std::mutex> lk(mtx_);
-    if (outQueue_.size() < 64) outQueue_.push_back(buf);
+    if (outQueue_.size() < MAX_OUT_QUEUE) outQueue_.push_back(buf);
 }
 
 std::vector<uint32_t> NetClient::drainEnemyDeaths() {
@@ -298,62 +565,100 @@ std::vector<uint32_t> NetClient::drainEnemyDeaths() {
 
 void NetClient::poll(float dt) {
     std::lock_guard<std::mutex> lk(mtx_);
-    // envelhece e expira peers
     for (auto& p : peersShared_) p.lastSeen += dt;
     for (size_t i = 0; i < peersShared_.size();) {
         if (peersShared_[i].lastSeen > PEER_TIMEOUT)
             peersShared_.erase(peersShared_.begin() + i);
         else ++i;
     }
-    snapshot_ = peersShared_; // publica copia para a main thread
+    snapshot_ = peersShared_;
 }
 
-// ─── Thread de rede ──────────────────────────────────────────────────────────
+// ─── Network thread ──────────────────────────────────────────────────────────
 
 void NetClient::netThreadMain() {
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) { connected_ = false; return; }
 
+    auto waitReconnect = [this]() {
+        std::unique_lock<std::mutex> lk(mtx_);
+        cv_.wait_for(lk, std::chrono::seconds(2), [this]() { return !running_.load(); });
+    };
+
+    std::string host, path, token, myId;
+    int port = 80;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        host  = host_;
+        port  = port_;
+        path  = path_;
+        token = token_;
+        myId  = myId_;
+    }
+
     while (running_) {
-        // ── Resolve + conecta TCP ─────────────────────────────────────────────
-        char portStr[16]; std::snprintf(portStr, sizeof(portStr), "%d", port_);
-        addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
+        // ── Resolve + non-blocking TCP connect ────────────────────────────────
+        char portStr[16];
+        std::snprintf(portStr, sizeof(portStr), "%d", port);
+        addrinfo hints{};
+        hints.ai_family   = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
         addrinfo* res = nullptr;
-        if (getaddrinfo(host_.c_str(), portStr, &hints, &res) != 0 || !res) {
-            std::this_thread::sleep_for(std::chrono::seconds(2)); continue;
+        if (getaddrinfo(host.c_str(), portStr, &hints, &res) != 0 || !res) {
+            waitReconnect();
+            continue;
         }
-        SOCKET s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-        if (s == INVALID_SOCKET) { freeaddrinfo(res); std::this_thread::sleep_for(std::chrono::seconds(2)); continue; }
-        if (connect(s, res->ai_addr, (int)res->ai_addrlen) == SOCKET_ERROR) {
-            closesocket(s); freeaddrinfo(res);
-            std::this_thread::sleep_for(std::chrono::seconds(2)); continue;
+
+        SOCKET s = INVALID_SOCKET;
+        for (addrinfo* ai = res; ai != nullptr && running_; ai = ai->ai_next) {
+            s = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+            if (s == INVALID_SOCKET) continue;
+
+            // Set send/receive timeouts immediately after socket creation (before handshake).
+            DWORD ioTo = 5000;
+            setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&ioTo, sizeof(ioTo));
+            setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&ioTo, sizeof(ioTo));
+
+            if (connectInterruptible(s, ai->ai_addr, (int)ai->ai_addrlen, running_, 4000)) {
+                break;
+            }
+            closesocket(s);
+            s = INVALID_SOCKET;
         }
         freeaddrinfo(res);
 
-        // ── Handshake WebSocket ───────────────────────────────────────────────
+        if (s == INVALID_SOCKET) {
+            if (running_) waitReconnect();
+            continue;
+        }
+
+        // ── WebSocket handshake ───────────────────────────────────────────────
         unsigned char keyBytes[16];
-        for (int i = 0; i < 16; ++i) keyBytes[i] = randomByte();
+        randomBytes(keyBytes, sizeof(keyBytes));
         std::string key = base64(keyBytes, 16);
-        // JWT no header Authorization: o servidor valida no UPGRADE e recusa
-        // com 401 (sem token valido o socket nem abre). Nunca no corpo JSON.
+
         std::string authHeader;
-        if (!token_.empty()) authHeader = "Authorization: Bearer " + token_ + "\r\n";
-        // Buffer dinamico: cabeçalho fixo ~170 bytes + strings variaveis.
-        int baseSize = 256 + (int)path_.size() + (int)host_.size() + (int)authHeader.size() + (int)key.size();
+        if (!token.empty()) authHeader = "Authorization: Bearer " + token + "\r\n";
+
+        std::string hostHdr = (port == 80) ? host : (host + ":" + portStr);
+        int baseSize = 256 + (int)path.size() + (int)hostHdr.size() +
+                       (int)authHeader.size() + (int)key.size();
         std::vector<char> req(baseSize);
         int reqLen = std::snprintf(req.data(), req.size(),
             "GET %s HTTP/1.1\r\n"
-            "Host: %s:%d\r\n"
+            "Host: %s\r\n"
             "Upgrade: websocket\r\n"
             "Connection: Upgrade\r\n"
             "%s"
             "Sec-WebSocket-Key: %s\r\n"
             "Sec-WebSocket-Version: 13\r\n\r\n",
-            path_.c_str(), host_.c_str(), port_, authHeader.c_str(), key.c_str());
-        if (reqLen <= 0 || reqLen >= (int)req.size()) { closesocket(s); std::this_thread::sleep_for(std::chrono::seconds(2)); continue; }
-        if (!sendAll(s, req.data(), reqLen)) { closesocket(s); std::this_thread::sleep_for(std::chrono::seconds(2)); continue; }
+            path.c_str(), hostHdr.c_str(), authHeader.c_str(), key.c_str());
+        if (reqLen <= 0 || reqLen >= (int)req.size() || !sendAll(s, req.data(), reqLen)) {
+            closesocket(s);
+            if (running_) waitReconnect();
+            continue;
+        }
 
-        // lê resposta até \r\n\r\n
         std::string resp;
         bool ok = false;
         {
@@ -362,14 +667,17 @@ void NetClient::netThreadMain() {
                 int n = recv(s, tmp, sizeof(tmp), 0);
                 if (n <= 0) break;
                 resp.append(tmp, n);
+                if (resp.size() > 65536) break;
                 if (resp.find("\r\n\r\n") != std::string::npos) { ok = true; break; }
             }
         }
         if (!ok || resp.find(" 101") == std::string::npos) {
-            closesocket(s); std::this_thread::sleep_for(std::chrono::seconds(2)); continue;
+            closesocket(s);
+            if (running_) waitReconnect();
+            continue;
         }
 
-        // Validar Sec-WebSocket-Accept conforme RFC 6455
+        // Validate Sec-WebSocket-Accept (RFC 6455, case-insensitive header lookup).
         {
             std::string accept = getHeader(resp, "Sec-WebSocket-Accept");
             std::string concat = key + WS_GUID;
@@ -377,19 +685,23 @@ void NetClient::netThreadMain() {
             sha1((const unsigned char*)concat.data(), concat.size(), digest);
             std::string expected = base64(digest, 20);
             if (accept != expected) {
-                closesocket(s); std::this_thread::sleep_for(std::chrono::seconds(2)); continue;
+                closesocket(s);
+                if (running_) waitReconnect();
+                continue;
             }
         }
 
-        // ── Conectado ─────────────────────────────────────────────────────────
+        // ── Connected ─────────────────────────────────────────────────────────
         connected_ = true;
-        // socket com timeout de recv curto p/ não bloquear o loop
-        DWORD rcvTo = 50; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&rcvTo, sizeof(rcvTo));
-        { std::string r; { std::lock_guard<std::mutex> lk(mtx_); r = room_; }
-          wsSendText(s, nlohmann::json{{"t", "join"}, {"room", r}}.dump()); }
+        DWORD rcvTo = 50;
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&rcvTo, sizeof(rcvTo));
+        {
+            std::string r;
+            { std::lock_guard<std::mutex> lk(mtx_); r = room_; }
+            wsSendText(s, nlohmann::json{{"t", "join"}, {"room", r}}.dump());
+        }
 
         std::string rx;
-        // se sobrou corpo após o cabeçalho do handshake, processa
         size_t hdrEnd = resp.find("\r\n\r\n");
         if (hdrEnd != std::string::npos && hdrEnd + 4 < resp.size())
             rx.append(resp.substr(hdrEnd + 4));
@@ -398,40 +710,42 @@ void NetClient::netThreadMain() {
         bool alive = true;
 
         while (running_ && alive) {
-            // 1) envia mensagens enfileiradas
+            // 1) Flush outgoing queue
             {
                 std::deque<std::string> out;
                 { std::lock_guard<std::mutex> lk(mtx_); out.swap(outQueue_); }
-                for (auto& m : out) if (!wsSendText(s, m)) { alive = false; break; }
+                for (auto& m : out) {
+                    if (!wsSendText(s, m)) { alive = false; break; }
+                }
             }
             if (!alive) break;
 
-            // 2) ping periódico
+            // 2) Periodic ping
             auto now = std::chrono::steady_clock::now();
             if (std::chrono::duration<float>(now - lastPing).count() > 15.0f) {
                 lastPing = now;
                 if (!wsSendControl(s, 0x9, "")) { alive = false; break; }
             }
 
-            // 3) recebe e processa frames
+            // 3) Receive and parse WebSocket frames
             char tmp[2048];
             int n = recv(s, tmp, sizeof(tmp), 0);
             if (n == 0) { alive = false; break; }
             if (n == SOCKET_ERROR) {
                 int e = WSAGetLastError();
-                if (e == WSAETIMEDOUT || e == WSAEWOULDBLOCK) { continue; }
-                alive = false; break;
+                if (e == WSAETIMEDOUT || e == WSAEWOULDBLOCK) continue;
+                alive = false;
+                break;
             }
             rx.append(tmp, n);
-            // Proteção contra peer malicioso/servidor com falha.
             static constexpr size_t MAX_RX = 8 * 1024 * 1024;
             if (rx.size() > MAX_RX) { alive = false; break; }
 
-            // parser de frames
             for (;;) {
                 if (rx.size() < 2) break;
                 unsigned char b0 = (unsigned char)rx[0];
                 unsigned char b1 = (unsigned char)rx[1];
+                bool fin = (b0 & 0x80) != 0;
                 unsigned char opcode = b0 & 0x0f;
                 bool masked = (b1 & 0x80) != 0;
                 uint64_t len = b1 & 0x7f;
@@ -446,75 +760,86 @@ void NetClient::netThreadMain() {
                     for (int i = 0; i < 8; ++i) len = (len << 8) | (unsigned char)rx[2 + i];
                     pos = 10;
                 }
-                unsigned char mk[4] = {0,0,0,0};
+                unsigned char mk[4] = {0, 0, 0, 0};
                 if (masked) {
                     if (rx.size() < pos + 4) break;
                     for (int i = 0; i < 4; ++i) mk[i] = (unsigned char)rx[pos + i];
                     pos += 4;
                 }
-                // Proteção contra overflow aritmético: len é uint64_t, pos é size_t.
-                if (len > rx.size() - pos) break; // frame incompleto ou len malicioso
+                if (len > rx.size() - pos) break; // incomplete frame or malicious length
 
                 std::string payload = rx.substr(pos, (size_t)len);
-                if (masked)
+                if (masked) {
                     for (size_t i = 0; i < payload.size(); ++i)
                         payload[i] = (char)((unsigned char)payload[i] ^ mk[i % 4]);
+                }
                 rx.erase(0, pos + (size_t)len);
 
-                if (opcode == 0x8) { alive = false; break; }          // close
-                else if (opcode == 0x9) { wsSendControl(s, 0xA, payload); } // ping -> pong
+                if (opcode == 0x8) { alive = false; break; }                 // close
+                else if (opcode == 0x9) { wsSendControl(s, 0xA, payload); }  // ping -> pong
                 else if (opcode == 0xA) { /* pong */ }
-                else if (opcode == 0x1 || opcode == 0x0) {            // texto
-                    // Parse tolerante a falhas: payload invalido e ignorado,
-                    // como o parser manual (que simplesmente nao achava "t").
+                else if (opcode == 0x1 && fin) {                             // complete text frame
                     nlohmann::json j = nlohmann::json::parse(payload, nullptr, false);
                     if (!j.is_discarded() && j.is_object()) {
-                    std::string a; double idd = 0, xd = 0, yd = 0, cd = 0;
-                    std::string tt; jsonString(j, "t", tt);
-                    if (tt == "peer" && jsonNumber(j, "id", idd)) {
-                        jsonNumber(j, "x", xd);
-                        jsonNumber(j, "y", yd);
-                        jsonNumber(j, "c", cd);
-                        jsonString(j, "a", a);
-                        std::string nm; jsonString(j, "n", nm);
-                        uint32_t pid = (uint32_t)idd;
-                        if (pid != myId_) {
-                            std::lock_guard<std::mutex> lk(mtx_);
-                            NetPeer* peer = nullptr;
-                            for (auto& p : peersShared_) if (p.id == pid) { peer = &p; break; }
-                            if (!peer) { peersShared_.push_back(NetPeer{}); peer = &peersShared_.back(); peer->id = pid; }
-                            peer->x = (float)xd; peer->y = (float)yd;
-                            peer->charClass = (int)cd;
-                            peer->moving = (a != "i" && !a.empty());
-                            peer->facing = (a == "wl") ? -1 : 1;
-                            std::strncpy(peer->name, nm.c_str(), sizeof(peer->name) - 1);
-                            peer->name[sizeof(peer->name) - 1] = 0;
-                            peer->lastSeen = 0.0f;
+                        std::string tt;
+                        jsonString(j, "t", tt);
+                        std::string pid;
+                        if (tt == "peer" && jsonIdString(j, "id", pid)) {
+                            double xd = 0, yd = 0, cd = 0;
+                            std::string a, nm;
+                            jsonNumber(j, "x", xd);
+                            jsonNumber(j, "y", yd);
+                            jsonNumber(j, "c", cd);
+                            jsonString(j, "a", a);
+                            jsonString(j, "n", nm);
+                            if (pid != myId) {
+                                std::lock_guard<std::mutex> lk(mtx_);
+                                NetPeer* peer = nullptr;
+                                for (auto& p : peersShared_) {
+                                    if (p.id == pid) { peer = &p; break; }
+                                }
+                                if (!peer) {
+                                    peersShared_.push_back(NetPeer{});
+                                    peer = &peersShared_.back();
+                                    peer->id = pid;
+                                }
+                                peer->x = (float)xd;
+                                peer->y = (float)yd;
+                                peer->charClass = (int)cd;
+                                peer->moving = (a != "i" && !a.empty());
+                                peer->facing = (a == "wl") ? -1 : 1;
+                                std::strncpy(peer->name, nm.c_str(), sizeof(peer->name) - 1);
+                                peer->name[sizeof(peer->name) - 1] = 0;
+                                peer->lastSeen = 0.0f;
+                            }
+                        } else if (tt == "chat" && jsonIdString(j, "id", pid)) {
+                            std::string txt;
+                            jsonString(j, "text", txt);
+                            if (pid != myId && !txt.empty()) {
+                                std::lock_guard<std::mutex> lk(mtx_);
+                                chatIn_.push_back({ pid, txt });
+                                if (chatIn_.size() > 32) chatIn_.pop_front();
+                            }
+                        } else if (tt == "edeath") {
+                            double idd = 0;
+                            if (jsonNumber(j, "id", idd)) {
+                                std::lock_guard<std::mutex> lk(mtx_);
+                                enemyDeathIn_.push_back((uint32_t)idd);
+                                if (enemyDeathIn_.size() > 256) enemyDeathIn_.pop_front();
+                            }
                         }
-                    }
-                    else if (tt == "chat" && jsonNumber(j, "id", idd)) {
-                        uint32_t pid = (uint32_t)idd;
-                        std::string txt; jsonString(j, "text", txt);
-                        if (pid != myId_ && !txt.empty()) {
-                            std::lock_guard<std::mutex> lk(mtx_);
-                            chatIn_.push_back({ pid, txt });
-                            if (chatIn_.size() > 32) chatIn_.pop_front();
-                        }
-                    }
-                    else if (tt == "edeath" && jsonNumber(j, "id", idd)) {
-                        std::lock_guard<std::mutex> lk(mtx_);
-                        enemyDeathIn_.push_back((uint32_t)idd);
-                        if (enemyDeathIn_.size() > 256) enemyDeathIn_.pop_front();
-                    }
                     }
                 }
+                // Continuation frames (opcode == 0x0) and non-FIN text frames are safely ignored.
             }
         }
 
         connected_ = false;
         closesocket(s);
-        if (running_) std::this_thread::sleep_for(std::chrono::seconds(2)); // backoff p/ reconectar
+        if (running_) waitReconnect();
     }
 
     WSACleanup();
 }
+
+#endif // _WIN32

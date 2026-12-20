@@ -8,7 +8,6 @@
 # (a `cache` service + REDIS_URL) only when there is a real need: distributed
 # sessions or multiple game-server instances behind a load balancer.
 # ─────────────────────────────────────────────────────────────────────────────
-version: "3.9"
 
 services:
   # API gateway / reverse proxy (TLS terminates here in production)
@@ -29,7 +28,7 @@ services:
     container_name: cyber-game-server
     environment:
       PORT: "9000"
-      DATABASE_URL: "postgres://darknet:darknet@db:5432/darknet"
+      DATABASE_URL: "postgres://${POSTGRES_USER:-kronosfall}:${POSTGRES_PASSWORD:-kronosfall_dev_only}@db:5432/${POSTGRES_DB:-darknet}"
       # REQUIRED: without JWT_SECRET the compose ABORTS (explicit fail-safe
       # instead of starting with a known hard-coded secret). Generate one with:
       #   openssl rand -hex 48
@@ -44,7 +43,8 @@ services:
       STRIPE_SECRET_KEY: "${STRIPE_SECRET_KEY:-}"
       STRIPE_WEBHOOK_SECRET: "${STRIPE_WEBHOOK_SECRET:-}"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   # Database: accounts, inventory, transactions, progress
@@ -52,12 +52,18 @@ services:
     image: postgres:16-alpine
     container_name: cyber-db
     environment:
-      POSTGRES_USER: darknet
-      POSTGRES_PASSWORD: darknet
-      POSTGRES_DB: darknet
+      POSTGRES_USER: "${POSTGRES_USER:-kronosfall}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-kronosfall_dev_only}"
+      POSTGRES_DB: "${POSTGRES_DB:-darknet}"
     volumes:
       - dbdata:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kronosfall} -d ${POSTGRES_DB:-darknet}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     restart: unless-stopped
 
 volumes:

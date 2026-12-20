@@ -1,0 +1,6 @@
+node_modules
+*.log
+*.err
+saves
+bot_report.txt
+.env*

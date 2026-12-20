@@ -18,18 +18,19 @@
 #include <thread>
 #include <mutex>
 #include <atomic>
+#include <condition_variable>
 #include <deque>
 #include <chrono>
 
 struct NetPeer {
-    uint32_t id        = 0;
-    float    x         = 0.0f;
-    float    y         = 0.0f;
-    int      charClass = 0;   // 0..5
-    int      facing    = 1;   // -1/1
-    bool     moving    = false;
-    char     name[24]  = {0};
-    float    lastSeen  = 0.0f; // segundos desde o último pacote recebido
+    std::string id;
+    float       x         = 0.0f;
+    float       y         = 0.0f;
+    int         charClass = 0;   // 0..5
+    int         facing    = 1;   // -1/1
+    bool        moving    = false;
+    char        name[24]  = {0};
+    float       lastSeen  = 0.0f; // segundos desde o último pacote recebido
 };
 
 class NetClient {
@@ -41,6 +42,8 @@ public:
     // recusa o upgrade com 401 sem token válido). opcional só p/ testes off.
     // Retorna true se a thread subiu (a conexao em si ocorre em segundo plano).
     bool init(const char* myName, uint32_t myId, const char* wsUrl = nullptr,
+              const char* authToken = nullptr);
+    bool init(const char* myName, const std::string& myId, const char* wsUrl = nullptr,
               const char* authToken = nullptr);
     void shutdown();
 
@@ -57,7 +60,7 @@ public:
     // ── Chat de sala ───────────────────────────────────────────────────────────
     void sendChat(const std::string& text);          // envia {"t":"chat",...}
     // Drena as mensagens de chat recebidas desde a última chamada (id != o meu).
-    std::vector<std::pair<uint32_t,std::string>> drainChats();
+    std::vector<std::pair<std::string,std::string>> drainChats();
 
     // ── Sincronização de inimigos ──────────────────────────────────────────────
     void sendEnemyDeath(uint32_t enemyId);           // envia {"t":"edeath","id":...}
@@ -75,17 +78,18 @@ private:
     // ── Estado compartilhado entre main thread e thread de rede ───────────────
     std::thread              thread_;
     std::mutex               mtx_;
+    std::condition_variable  cv_;
     std::atomic<bool>        running_{false};
     std::atomic<bool>        connected_{false};
 
     std::vector<NetPeer>     peersShared_;   // atualizado pela thread de rede
     std::vector<NetPeer>     snapshot_;       // só main thread (retornado por peers())
     std::deque<std::string>  outQueue_;       // JSONs a enviar (preenchido na main)
-    std::deque<std::pair<uint32_t,std::string>> chatIn_;     // chats recebidos
+    std::deque<std::pair<std::string,std::string>> chatIn_;  // chats recebidos
     std::deque<uint32_t>     enemyDeathIn_;   // mortes de inimigos recebidas
 
-    uint32_t myId_       = 0;
-    char     myName_[24] = {0};
+    std::string myId_;
+    char        myName_[24] = {0};
     // Throttle do sendState (era um static de funcao — compartilhado entre
     // instancias e sem reset no shutdown/init).
     std::chrono::steady_clock::time_point lastSend_ = std::chrono::steady_clock::now();

@@ -22,6 +22,7 @@ namespace HttpClient {
                       const std::string& jsonBody, const std::string& bearer = "",
                       bool useTls = false);
 
-    // Abre uma URL no navegador padrão do sistema (Stripe Checkout).
-    void openBrowser(const std::string& url);
+    // Opens a validated https:// URL in the default system browser (Stripe Checkout).
+    // Returns true if the shell accepted the launch request.
+    bool openBrowser(const std::string& url);
 }

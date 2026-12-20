@@ -1,16 +1,13 @@
 #include "StoreClient.h"
 #include "HttpClient.h"
-#include <thread>
 #include <cstdlib>
 #include <cstring>
 #include <chrono>
-#include <nlohmann/json.hpp>   // vendored em third_party/nlohmann/json.hpp
+#include <nlohmann/json.hpp>   // vendored in third_party/nlohmann/json.hpp
 
-// ── Parsing JSON (nlohmann/json) ─────────────────────────────────────────────
-// Mesmos defaults do parser manual anterior: chave ausente ou com tipo
-// inesperado vira "" / 0. Respostas invalidas (parse falho) viram um json
-// "discarded" sem chaves — o efeito e o mesmo de nao achar as chaves no corpo.
 namespace {
+
+static constexpr size_t MAX_TASK_QUEUE = 64;
 
 nlohmann::json jParse(const std::string& body) {
     return nlohmann::json::parse(body, nullptr, false);
@@ -26,40 +23,90 @@ double jNum(const nlohmann::json& j, const char* key) {
     return (it != j.end() && it->is_number()) ? it->get<double>() : 0.0;
 }
 
-// Extrai um array de strings (ex.: "inventory") — ignora elementos nao-string.
+bool hasKey(const nlohmann::json& j, const char* key) {
+    return j.find(key) != j.end();
+}
+
 std::vector<std::string> jStrArray(const nlohmann::json& j, const char* key) {
     std::vector<std::string> out;
     auto it = j.find(key);
-    if (it != j.end() && it->is_array())
-        for (const auto& e : *it) if (e.is_string()) out.push_back(e.get<std::string>());
+    if (it != j.end() && it->is_array()) {
+        for (const auto& e : *it) {
+            if (e.is_string()) out.push_back(e.get<std::string>());
+        }
+    }
     return out;
 }
 
-} // namespace
+// Strict allowlist for Stripe Checkout URLs + character safety checks.
+bool isAllowedCheckoutUrl(const std::string& url) {
+    bool allowedHost = url.rfind("https://checkout.stripe.com/", 0) == 0 ||
+                       url.rfind("https://buy.stripe.com/", 0) == 0;
+    if (!allowedHost) return false;
+    for (unsigned char c : url) {
+        if (c <= 0x20 || c == 0x7f) return false;
+        if (c == '"' || c == '\'' || c == '\\' || c == '<' || c == '>' || c == '`') return false;
+    }
+    return true;
+}
 
-// ── RAII helpers ─────────────────────────────────────────────────────────────
-
-// Garante que busy_ volte a false mesmo se a lambda lançar exceção.
 struct BusyGuard {
     std::atomic<bool>* flag;
     explicit BusyGuard(std::atomic<bool>* f) : flag(f) {}
     ~BusyGuard() { if (flag) flag->store(false); }
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
+} // namespace
 
-void StoreClient::startThread(std::thread&& t) {
-    std::lock_guard<std::mutex> lk(mtx_);
-    // Tenta dar join em threads que já terminaram para não acumular handles.
-    for (auto& th : threads_) {
-        if (th.joinable()) {
-            // Não podemos verificar se terminou sem C++20; como as operações
-            // são curtas (timeout 5s), fazemos join não-bloqueante não é padrão.
-            // Optamos por manter join no destrutor e, aqui, apenas garantir
-            // que não re-adicionamos sem necessidade. Nenhuma ação extra.
+// ── Worker thread lifecycle ──────────────────────────────────────────────────
+
+StoreClient::~StoreClient() {
+    shutdown();
+}
+
+void StoreClient::shutdown() {
+    std::thread toJoin;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        stopping_ = true;
+        tasks_.clear();
+        if (worker_.joinable()) toJoin = std::move(worker_);
+    }
+    cv_.notify_all();
+    if (toJoin.joinable()) toJoin.join();
+    busy_.store(false);
+}
+
+void StoreClient::enqueueTask(std::function<void()> task) {
+    if (!task) return;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        if (stopping_) return;
+        if (tasks_.size() >= MAX_TASK_QUEUE) return;
+        if (!worker_.joinable()) {
+            worker_ = std::thread(&StoreClient::workerLoop, this);
+        }
+        tasks_.push_back(std::move(task));
+    }
+    cv_.notify_one();
+}
+
+void StoreClient::workerLoop() {
+    for (;;) {
+        std::function<void()> task;
+        {
+            std::unique_lock<std::mutex> lk(mtx_);
+            cv_.wait(lk, [this]() { return stopping_ || !tasks_.empty(); });
+            if (stopping_ && tasks_.empty()) return;
+            task = std::move(tasks_.front());
+            tasks_.pop_front();
+        }
+        try {
+            if (task) task();
+        } catch (...) {
+            // Keep the persistent worker alive across unexpected exceptions.
         }
     }
-    threads_.emplace_back(std::move(t));
 }
 
 void StoreClient::setMsg(const std::string& m) {
@@ -67,62 +114,138 @@ void StoreClient::setMsg(const std::string& m) {
     msg_ = m;
 }
 
-int StoreClient::gems() const {
-    std::lock_guard<std::mutex> lk(mtx_); return gems_;
-}
-std::vector<PremiumItem> StoreClient::items() const {
-    std::lock_guard<std::mutex> lk(mtx_); return items_;
-}
-std::vector<GemPack> StoreClient::packs() const {
-    std::lock_guard<std::mutex> lk(mtx_); return packs_;
-}
-std::string StoreClient::lastMessage() const {
-    std::lock_guard<std::mutex> lk(mtx_); return msg_;
-}
-bool StoreClient::ownsItem(const std::string& id) const {
+void StoreClient::applyMePayload(const std::string& body) {
+    nlohmann::json j = jParse(body);
+    if (j.is_discarded() || !j.is_object()) return;
+
     std::lock_guard<std::mutex> lk(mtx_);
-    for (const auto& i : inventory_) if (i == id) return true;
-    return false;
-}
-std::string StoreClient::token() const {
-    std::lock_guard<std::mutex> lk(mtx_); return token_;
+    std::string id = jStr(j, "id");
+    if (!id.empty()) playerId_ = id;
+
+    if (hasKey(j, "gems") && j["gems"].is_number()) {
+        gems_ = static_cast<int>(j["gems"].get<double>());
+    }
+    if (hasKey(j, "inventory") && j["inventory"].is_array()) {
+        inventory_ = jStrArray(j, "inventory");
+    }
+    if (hasKey(j, "invSlots") && j["invSlots"].is_number()) {
+        int slots = static_cast<int>(j["invSlots"].get<double>());
+        if (slots > 0) invSlots_ = slots;
+    } else if (hasKey(j, "inv_slots") && j["inv_slots"].is_number()) {
+        int slots = static_cast<int>(j["inv_slots"].get<double>());
+        if (slots > 0) invSlots_ = slots;
+    }
+    if (hasKey(j, "xpBoostActive") && j["xpBoostActive"].is_boolean()) {
+        xpBoostActive_ = j["xpBoostActive"].get<bool>();
+    }
+    if (hasKey(j, "xpBoostUntil") && j["xpBoostUntil"].is_number()) {
+        double rawUntil = j["xpBoostUntil"].get<double>();
+        xpBoostUntil_ = (rawUntil > 0.0) ? static_cast<int64_t>(rawUntil) : 0;
+    }
 }
 
-// ── login: POST /auth/login {email,password} -> {token,id,name} ───────────────
+// ── Thread-safe UI getters ───────────────────────────────────────────────────
+
+std::string StoreClient::userId() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return playerId_;
+}
+
+int StoreClient::gems() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return gems_;
+}
+
+int StoreClient::invSlots() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return invSlots_;
+}
+
+bool StoreClient::xpBoostActive() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (xpBoostUntil_ > 0) {
+        int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        int64_t untilMs = (xpBoostUntil_ > 100000000000LL)
+                        ? xpBoostUntil_
+                        : (xpBoostUntil_ * 1000LL);
+        return untilMs > nowMs;
+    }
+    return xpBoostActive_;
+}
+
+std::vector<PremiumItem> StoreClient::items() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return items_;
+}
+
+std::vector<GemPack> StoreClient::packs() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return packs_;
+}
+
+std::string StoreClient::lastMessage() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return msg_;
+}
+
+bool StoreClient::ownsItem(const std::string& id) const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    for (const auto& i : inventory_) {
+        if (i == id) return true;
+    }
+    return false;
+}
+
+std::string StoreClient::token() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return token_;
+}
+
+// ── Async store operations ───────────────────────────────────────────────────
+
 void StoreClient::loginAsync(const std::string& email, const std::string& password) {
-    std::string h = host; int p = port;
-    std::string em = email; std::string pw = password;
-    bool tls = useTls; std::string pre = apiPrefix;
-    activeThreads_.fetch_add(1);
-    startThread(std::thread([this, h, p, tls, pre, em, pw]() {
+    std::string h = host, pre = apiPrefix, em = email, pw = password;
+    int p = port;
+    bool tls = useTls;
+    enqueueTask([this, h, p, tls, pre, em, pw]() {
         std::string body = nlohmann::json{{"email", em}, {"password", pw}}.dump();
         HttpResponse r = HttpClient::post(h, p, pre + "/auth/login", body, "", tls);
         if (r.status == 200) {
             nlohmann::json j = jParse(r.body);
-            std::string tok = jStr(j, "token"), id = jStr(j, "id");
-            { std::lock_guard<std::mutex> lk(mtx_); token_ = tok; playerId_ = id; }
-            logged_ = true;
+            std::string tok = jStr(j, "token");
+            std::string id  = jStr(j, "id");
+            if (tok.empty()) {
+                logged_.store(false);
+                setMsg("Resposta de login invalida (token ausente)");
+                return;
+            }
+            {
+                std::lock_guard<std::mutex> lk(mtx_);
+                token_    = tok;
+                playerId_ = id;
+            }
+            logged_.store(true);
             setMsg("Conectado a Cyber Station");
-            // Logo apos o login, busca o saldo de gems / inventario.
+
+            // Fetch full player profile immediately after login.
             HttpResponse me = HttpClient::get(h, p, pre + "/me", tok, tls);
             if (me.status == 200) {
-                double g = jNum(jParse(me.body), "gems");
-                std::lock_guard<std::mutex> lk(mtx_); gems_ = (int)g;
+                applyMePayload(me.body);
             }
         } else {
+            logged_.store(false);
             setMsg(r.status == 0 ? "Backend offline (loja premium indisponivel)"
                                  : "Credenciais invalidas (registre-se no servidor)");
         }
-        activeThreads_.fetch_sub(1);
-    }));
+    });
 }
 
-// ── catálogo: GET /store -> {gemPacks:[...], items:[...]} ─────────────────────
 void StoreClient::fetchStoreAsync() {
-    std::string h = host; int p = port;
-    bool tls = useTls; std::string pre = apiPrefix;
-    activeThreads_.fetch_add(1);
-    startThread(std::thread([this, h, p, tls, pre]() {
+    std::string h = host, pre = apiPrefix;
+    int p = port;
+    bool tls = useTls;
+    enqueueTask([this, h, p, tls, pre]() {
         HttpResponse r = HttpClient::get(h, p, pre + "/store", "", tls);
         if (r.status == 200) {
             std::vector<PremiumItem> its;
@@ -133,8 +256,10 @@ void StoreClient::fetchStoreAsync() {
                 for (const auto& o : *itemsArr) {
                     if (!o.is_object()) continue;
                     PremiumItem it;
-                    it.id = jStr(o, "id"); it.name = jStr(o, "name");
-                    it.type = jStr(o, "type"); it.gems = (int)jNum(o, "gems");
+                    it.id   = jStr(o, "id");
+                    it.name = jStr(o, "name");
+                    it.type = jStr(o, "type");
+                    it.gems = static_cast<int>(jNum(o, "gems"));
                     if (!it.id.empty()) its.push_back(it);
                 }
             }
@@ -143,88 +268,91 @@ void StoreClient::fetchStoreAsync() {
                 for (const auto& o : *packsArr) {
                     if (!o.is_object()) continue;
                     GemPack gp;
-                    gp.id = jStr(o, "id"); gp.gems = (int)jNum(o, "gems");
+                    gp.id       = jStr(o, "id");
+                    gp.gems     = static_cast<int>(jNum(o, "gems"));
                     gp.priceBRL = jNum(o, "priceBRL");
                     if (!gp.id.empty()) pks.push_back(gp);
                 }
             }
-            { std::lock_guard<std::mutex> lk(mtx_); items_ = its; packs_ = pks; }
+            {
+                std::lock_guard<std::mutex> lk(mtx_);
+                items_ = its;
+                packs_ = pks;
+            }
             setMsg("Catalogo da loja carregado");
         } else {
             setMsg(r.status == 0 ? "Backend offline" : "Falha ao carregar a loja");
         }
-        activeThreads_.fetch_sub(1);
-    }));
+    });
 }
 
-// ── saldo: GET /me -> {gems, inventory:[...]} ────────────────────────────────
 void StoreClient::refreshAsync() {
     if (!logged_.load()) return;
-    std::string h = host; int p = port; std::string tok;
-    { std::lock_guard<std::mutex> lk(mtx_); tok = token_; }
-    bool tls = useTls; std::string pre = apiPrefix;
-    activeThreads_.fetch_add(1);
-    startThread(std::thread([this, h, p, tls, pre, tok]() {
+    std::string h = host, pre = apiPrefix, tok;
+    int p = port;
+    bool tls = useTls;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        tok = token_;
+    }
+    if (tok.empty()) return;
+    enqueueTask([this, h, p, tls, pre, tok]() {
         HttpResponse r = HttpClient::get(h, p, pre + "/me", tok, tls);
         if (r.status == 200) {
-            nlohmann::json j = jParse(r.body);
-            double g = jNum(j, "gems");
-            std::vector<std::string> inv = jStrArray(j, "inventory");
-            { std::lock_guard<std::mutex> lk(mtx_); gems_ = (int)g; inventory_ = inv; }
+            applyMePayload(r.body);
         }
-        activeThreads_.fetch_sub(1);
-    }));
+    });
 }
 
-// ── compra com gems: POST /store/buy-item {itemId} (servidor valida saldo) ────
 void StoreClient::buyItemAsync(const std::string& itemId) {
     if (!logged_.load()) { setMsg("Faca login na loja primeiro"); return; }
     if (busy_.exchange(true)) return;
-    std::string h = host; int p = port; std::string tok, id = itemId;
-    { std::lock_guard<std::mutex> lk(mtx_); tok = token_; }
-    bool tls = useTls; std::string pre = apiPrefix;
-    activeThreads_.fetch_add(1);
-    startThread(std::thread([this, h, p, tls, pre, tok, id]() {
+    std::string h = host, pre = apiPrefix, tok, id = itemId;
+    int p = port;
+    bool tls = useTls;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        tok = token_;
+    }
+    if (tok.empty()) { busy_.store(false); setMsg("Faca login na loja primeiro"); return; }
+    enqueueTask([this, h, p, tls, pre, tok, id]() {
         BusyGuard bg(&busy_);
         std::string body = nlohmann::json{{"itemId", id}}.dump();
         HttpResponse r = HttpClient::post(h, p, pre + "/store/buy-item", body, tok, tls);
         if (r.status == 200) {
-            nlohmann::json j = jParse(r.body);
-            double g = jNum(j, "gems");
-            std::vector<std::string> inv = jStrArray(j, "inventory");
-            { std::lock_guard<std::mutex> lk(mtx_); gems_ = (int)g; if (!inv.empty()) inventory_ = inv; }
+            applyMePayload(r.body);
             setMsg("Item comprado!");
         } else if (r.status == 402) {
             setMsg("Gems insuficientes");
         } else {
             setMsg(r.status == 0 ? "Backend offline" : "Falha na compra");
         }
-        activeThreads_.fetch_sub(1);
-    }));
+    });
 }
 
-// ── comprar gems: POST /store/buy-gems {packId} -> abre Stripe Checkout ───────
 void StoreClient::buyGemsAsync(const std::string& packId) {
     if (!logged_.load()) { setMsg("Faca login na loja primeiro"); return; }
     if (busy_.exchange(true)) return;
-    std::string h = host; int p = port; std::string tok, id = packId;
-    { std::lock_guard<std::mutex> lk(mtx_); tok = token_; }
-    bool tls = useTls; std::string pre = apiPrefix;
-    activeThreads_.fetch_add(1);
-    startThread(std::thread([this, h, p, tls, pre, tok, id]() {
+    std::string h = host, pre = apiPrefix, tok, id = packId;
+    int p = port;
+    bool tls = useTls;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        tok = token_;
+    }
+    if (tok.empty()) { busy_.store(false); setMsg("Faca login na loja primeiro"); return; }
+    enqueueTask([this, h, p, tls, pre, tok, id]() {
         BusyGuard bg(&busy_);
         std::string body = nlohmann::json{{"packId", id}}.dump();
         HttpResponse r = HttpClient::post(h, p, pre + "/store/buy-gems", body, tok, tls);
         if (r.status == 200) {
             std::string url = jStr(jParse(r.body), "url");
-            // Seguranca: so abre URLs oficiais do Stripe Checkout (auditoria
-            // 09-06 P2 — antes QUALQUER url devolvida pelo servidor era aberta
-            // via ShellExecute, inclusive esquemas nao-HTTP).
-            bool stripeUrl = url.rfind("https://checkout.stripe.com/", 0) == 0 ||
-                             url.rfind("https://buy.stripe.com/", 0) == 0;
-            if (!url.empty() && stripeUrl) {
-                HttpClient::openBrowser(url);
-                setMsg("Abrindo pagamento seguro (Stripe)...");
+            if (!url.empty() && isAllowedCheckoutUrl(url)) {
+                if (HttpClient::openBrowser(url)) {
+                    setMsg("Abrindo pagamento seguro (Stripe)...");
+                } else {
+                    setMsg("Falha ao abrir navegador para pagamento");
+                }
             } else if (!url.empty()) {
                 setMsg("URL de pagamento recusada (dominio invalido)");
             } else {
@@ -233,15 +361,5 @@ void StoreClient::buyGemsAsync(const std::string& packId) {
         } else {
             setMsg(r.status == 0 ? "Backend offline" : "Falha ao iniciar pagamento");
         }
-        activeThreads_.fetch_sub(1);
-    }));
-}
-
-
-StoreClient::~StoreClient() {
-    // Aguarda o término de todas as threads de rede antes de destruir membros
-    // compartilhados (mutex/strings) — evita use-after-free no encerramento.
-    std::vector<std::thread> toJoin;
-    { std::lock_guard<std::mutex> lk(mtx_); toJoin.swap(threads_); }
-    for (auto& th : toJoin) if (th.joinable()) th.join();
+    });
 }

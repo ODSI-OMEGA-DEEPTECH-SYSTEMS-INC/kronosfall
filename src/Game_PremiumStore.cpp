@@ -1,63 +1,140 @@
-// Game_PremiumStore.cpp — loja premium (gems / Stripe via backend Node).
-// Extraido de Game.cpp. Mesma classe Game.
+// Game_PremiumStore.cpp — premium store (gems / Stripe via Node backend).
+// Extracted from Game.cpp. Same class Game.
 #include "Game.h"
 #include <raylib.h>
 #include <string>
 #include <cstdlib>
 
-// ─── Loja Premium (Gems / Stripe via backend Node) ───────────────────────────
+// ─── Premium Store (Gems / Stripe via Node backend) ──────────────────────────
 
-// Endpoint da API REST. Default: direto no game-server local (dev, porta 9000,
-// sem TLS). Em produção aponte KRONOSFALL_API_URL para o gateway nginx — o cliente
-// passa a usar o prefixo /api (o nginx re-mapeia /api/* -> game-server) e TLS
-// quando a URL for https://. O WebSocket usa KRONOSFALL_WS_URL (ver Game_Network).
+namespace {
+
+std::string toLowerAscii(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+    }
+    return s;
+}
+
+bool hasControlOrSpace(const std::string& s) {
+    for (unsigned char c : s) {
+        if (c <= 0x20 || c == 0x7f) return true;
+    }
+    return false;
+}
+
+bool parsePortStrict(const std::string& s, int& outPort) {
+    if (s.empty() || s.size() > 5) return false;
+    int val = 0;
+    for (char c : s) {
+        if (c < '0' || c > '9') return false;
+        val = val * 10 + (c - '0');
+    }
+    if (val < 1 || val > 65535) return false;
+    outPort = val;
+    return true;
+}
+
+} // namespace
+
+// REST API endpoint configuration. Default: direct local game-server (port 9000,
+// plain HTTP, empty prefix). When KRONOSFALL_API_URL points at a gateway (e.g.
+// "https://kronosfall.example.com" or "http://127.0.0.1:8080/api/"), normalize
+// apiPrefix cleanly without double slashes and enforce valid port > 0.
 static void applyApiConfig(StoreClient& store) {
     const char* raw = getenv("KRONOSFALL_API_URL");
-    if (!raw || !*raw) return;   // default: dev local direto
+    if (!raw || !*raw) return;
+
     std::string u = raw;
-    const bool tls = (u.rfind("https://", 0) == 0);
-    if (!tls && u.rfind("http://", 0) != 0) return;
-    std::string rest = u.substr(u.find("://") + 3);
-    std::string path = "/";
+    size_t schemeSep = u.find("://");
+    if (schemeSep == std::string::npos) return;
+
+    std::string scheme = toLowerAscii(u.substr(0, schemeSep));
+    if (scheme != "https" && scheme != "http") return;
+    const bool tls = (scheme == "https");
+
+    std::string rest = u.substr(schemeSep + 3);
+    // Strip fragment and query string from base URL.
+    size_t cut = rest.find_first_of("?#");
+    if (cut != std::string::npos) rest.resize(cut);
+
+    std::string path;
     size_t slash = rest.find('/');
-    if (slash != std::string::npos) { path = rest.substr(slash); rest = rest.substr(0, slash); }
-    size_t colon = rest.find(':');
-    std::string host; int port = tls ? 443 : 80;
-    if (colon == std::string::npos) host = rest;
-    else { host = rest.substr(0, colon); port = std::atoi(rest.c_str() + colon + 1); }
-    if (host.empty()) return;
-    store.host   = host;
-    store.port   = port;
-    store.useTls = tls;
-    store.apiPrefix = (path == "/" ? "" : path) + "/api";
+    if (slash != std::string::npos) {
+        path = rest.substr(slash);
+        rest = rest.substr(0, slash);
+    }
+
+    std::string host;
+    int port = tls ? 443 : 80;
+    if (!rest.empty() && rest.front() == '[') {
+        size_t closeBracket = rest.find(']');
+        if (closeBracket == std::string::npos) return;
+        host = rest.substr(1, closeBracket - 1);
+        if (closeBracket + 1 < rest.size()) {
+            if (rest[closeBracket + 1] != ':') return;
+            if (!parsePortStrict(rest.substr(closeBracket + 2), port)) return;
+        }
+    } else {
+        size_t colon = rest.find(':');
+        if (colon == std::string::npos) {
+            host = rest;
+        } else {
+            if (rest.find(':', colon + 1) != std::string::npos) return;
+            host = rest.substr(0, colon);
+            if (!parsePortStrict(rest.substr(colon + 1), port)) return;
+        }
+    }
+
+    if (host.empty() || port <= 0 || hasControlOrSpace(host) || hasControlOrSpace(path)) return;
+
+    // Strip trailing slashes from path so we never produce "//".
+    while (!path.empty() && path.back() == '/') path.pop_back();
+
+    // Normalize apiPrefix:
+    //  - If URL already ends in /api or contains /api/... keep it as-is.
+    //  - If pointing directly at dev game-server (:9000, HTTP, no path), prefix is "".
+    //  - Otherwise assume nginx gateway and append "/api".
+    std::string prefix;
+    if (path == "/api" || path.rfind("/api/", 0) == 0) {
+        prefix = path;
+    } else if (path.empty() && !tls && port == 9000) {
+        prefix = "";
+    } else {
+        prefix = path + "/api";
+    }
+
+    store.host      = host;
+    store.port      = port;
+    store.useTls    = tls;
+    store.apiPrefix = prefix;
 }
 
 void Game::startStore() {
     if (storeStarted) return;
     storeStarted = true;
     applyApiConfig(store);
-    // Auth real: usa KRONOSFALL_LOGIN_EMAIL/PASSWORD se definidas; senao, credenciais
-    // dummy. A loja premium so funciona apos registro real no servidor.
+
     const char* envEmail = getenv("KRONOSFALL_LOGIN_EMAIL");
     const char* envPass  = getenv("KRONOSFALL_LOGIN_PASSWORD");
     std::string email = envEmail ? envEmail : "player@kronosfall.local";
     std::string pass  = envPass  ? envPass  : "dummy123";
-    store.loginAsync(email, pass); // login -> token + saldo
-    store.fetchStoreAsync();                                // catalogo de itens/packs
+    store.loginAsync(email, pass);
+    store.fetchStoreAsync();
 }
 
 void Game::updatePremiumStore(float dt) {
-    // Atualiza o saldo de gems periodicamente quando logado.
+    // Refresh gems/inventory/boost state periodically while logged in.
     storeRefreshT -= dt;
     if (store.loggedIn() && storeRefreshT <= 0.0f) {
         storeRefreshT = 8.0f;
         store.refreshAsync();
     }
 
-    // A aba premium só faz sentido com a loja do NPC aberta.
+    // Premium tab is only available while the NPC shop is open.
     if (!shopSystem.open) { premiumView = false; return; }
 
-    if (IsKeyPressed(KEY_P)) premiumView = !premiumView;   // P = alterna aba premium
+    if (IsKeyPressed(KEY_P)) premiumView = !premiumView;
     if (!premiumView) return;
 
     auto items = store.items();
@@ -65,21 +142,22 @@ void Game::updatePremiumStore(float dt) {
     if (n > 0) {
         if (IsKeyPressed(KEY_DOWN)) premiumSel = (premiumSel + 1) % n;
         if (IsKeyPressed(KEY_UP))   premiumSel = (premiumSel - 1 + n) % n;
-        premiumSel = (premiumSel % (n > 0 ? n : 1));
-        if (IsKeyPressed(KEY_ENTER) && premiumSel < n)
-            store.buyItemAsync(items[premiumSel].id);  // servidor valida saldo
+        premiumSel = premiumSel % n;
+        if (IsKeyPressed(KEY_ENTER) && store.loggedIn())
+            store.buyItemAsync(items[premiumSel].id);
     }
 
-    // Comprar gems (abre Stripe Checkout no navegador). Teclas 1..4 = packs.
+    // Gem packs (Stripe Checkout). Keys 1..4 select pack.
     auto packs = store.packs();
-    for (int i = 0; i < (int)packs.size() && i < 4; ++i)
-        if (IsKeyPressed(KEY_ONE + i)) store.buyGemsAsync(packs[i].id);
+    for (int i = 0; i < (int)packs.size() && i < 4; ++i) {
+        if (IsKeyPressed(KEY_ONE + i) && store.loggedIn())
+            store.buyGemsAsync(packs[i].id);
+    }
 }
 
 void Game::drawPremiumStore() const {
     if (!shopSystem.open) return;
 
-    // Dica para abrir a aba premium quando a loja comum está aberta.
     if (!premiumView) {
         const char* hint = "[P]  LOJA PREMIUM (Gems)";
         int w = MeasureText(hint, 16);
@@ -96,14 +174,15 @@ void Game::drawPremiumStore() const {
     DrawPanel(px, py, pw, ph, C_mag, 0.95f);
 
     DrawText("LOJA PREMIUM", px + 18, py + 14, 24, C_mag);
-    DrawText(TextFormat("GEMS: %d", store.gems()),
-             px + pw - MeasureText(TextFormat("GEMS: %d", store.gems()), 18) - 18,
-             py + 18, 18, C_mag);
+    const char* gemsTxt = TextFormat("GEMS: %d", store.gems());
+    DrawText(gemsTxt, px + pw - MeasureText(gemsTxt, 18) - 18, py + 18, 18, C_mag);
+    if (store.xpBoostActive()) {
+        DrawText("XP BOOST ATIVO", px + pw - 140, py + 42, 11, Color{0,255,140,255});
+    }
     DrawText(store.loggedIn() ? "[P] voltar  [SETAS] escolher  [ENTER] comprar  [1-4] comprar gems"
                               : "Conectando ao servidor da loja...",
              px + 18, py + 46, 11, ColorAlpha(WHITE, 0.6f));
 
-    // Itens premium
     auto items = store.items();
     int y = py + 78;
     for (int i = 0; i < (int)items.size(); ++i) {
@@ -118,7 +197,6 @@ void Game::drawPremiumStore() const {
         y += 28;
     }
 
-    // Packs de gems
     y += 10;
     DrawText("COMPRAR GEMS (pagamento seguro - Stripe):", px + 18, y, 13, C_cyan);
     y += 22;
@@ -129,9 +207,7 @@ void Game::drawPremiumStore() const {
         y += 22;
     }
 
-    // Mensagem de feedback do backend
     std::string msg = store.lastMessage();
     if (!msg.empty())
         DrawText(msg.c_str(), px + 18, py + ph - 26, 12, C_cyan);
 }
-

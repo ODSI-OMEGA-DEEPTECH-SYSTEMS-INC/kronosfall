@@ -1,5 +1,5 @@
-// Game_Network.cpp — multiplayer LAN (NetClient), jogadores remotos e party/alianca.
-// Extraido de Game.cpp. Mesma classe Game.
+// Game_Network.cpp — multiplayer (NetClient), remote players, and party rooms.
+// Extracted from Game.cpp. Same class Game.
 #include "Game.h"
 #include <raylib.h>
 #include <raymath.h>
@@ -8,10 +8,12 @@
 #include <string>
 #include <cstdlib>
 
-// ─── Multiplayer LAN (NetClient) ─────────────────────────────────────────────
+// ─── Multiplayer (NetClient) ─────────────────────────────────────────────────
 
-// URL do WebSocket: por padrão direto no game-server local (dev). Em produção
-// aponte KRONOSFALL_WS_URL para o gateway (ex.: ws://kronosfall.seudominio.com/ws).
+static std::string g_cachedRoom = "lobby";
+
+// WebSocket URL: defaults to direct local game-server (dev). In production,
+// point KRONOSFALL_WS_URL at the gateway (e.g. ws://kronosfall.example.com/ws).
 static std::string wsUrl() {
     const char* u = getenv("KRONOSFALL_WS_URL");
     return (u && *u) ? u : "ws://127.0.0.1:9000/ws";
@@ -19,16 +21,17 @@ static std::string wsUrl() {
 
 void Game::startNetwork() {
     if (netActive || netPending_) return;
-    netId  = (uint32_t)GetRandomValue(1, 2000000000);
-    // O servidor de agora exige JWT válido no handshake WS. O token vem do
-    // login da loja (StoreClient). Se ainda não logou, enfileira o início —
-    // pollStartNetwork() dispara assim que o login concluir (via updateParty).
+    netId = (uint32_t)GetRandomValue(1, 2000000000);
+    // Server requires a valid JWT on the WS upgrade handshake. Wait for
+    // StoreClient login to finish if not yet logged in.
     if (store.loggedIn()) {
+        const std::string uid = store.userId();
+        myNetId = uid.empty() ? std::to_string(netId) : uid;
         const std::string u = wsUrl();
-        netActive = net.init(Player::className(player.charClass), netId,
+        netActive = net.init(Player::className(player.charClass), myNetId,
                              u.c_str(), store.token().c_str());
     } else {
-        startStore();          // garante o login em andamento
+        startStore();          // ensure login request is in flight
         netPending_ = true;
     }
 }
@@ -36,8 +39,10 @@ void Game::startNetwork() {
 void Game::pollStartNetwork() {
     if (netActive || !netPending_ || !store.loggedIn()) return;
     netPending_ = false;
+    const std::string uid = store.userId();
+    myNetId = uid.empty() ? std::to_string(netId) : uid;
     const std::string u = wsUrl();
-    netActive = net.init(Player::className(player.charClass), netId,
+    netActive = net.init(Player::className(player.charClass), myNetId,
                          u.c_str(), store.token().c_str());
 }
 
@@ -62,15 +67,33 @@ void Game::renderRemotePlayers() const {
     }
 }
 
-// ─── Grupo / Aliança (party multiplayer) ─────────────────────────────────────
+// ─── Party / Alliance ────────────────────────────────────────────────────────
 
 void Game::updateParty() {
-    pollStartNetwork();   // inicia o WS assim que o login (JWT) concluir
-    if (chatActive) return;
-    if (IsKeyPressed(KEY_O)) { partyPanel = !partyPanel; partyInput.clear(); }
+    pollStartNetwork();   // start WS as soon as JWT login finishes
+
+    // Do not intercept party hotkeys/text input while another modal or chat is active.
+    if (chatActive || inMainMenu || paused || dialogOpen || shopSystem.open ||
+        craftingSystem.open || showInventory || showEquipment || showQuestLog ||
+        showSkillTree || showLevelUpScreen || showEvolutionScreen) {
+        partyPanel = false;
+        return;
+    }
+
+    if (IsKeyPressed(KEY_O)) {
+        partyPanel = !partyPanel;
+        partyInput.clear();
+        if (partyPanel) g_cachedRoom = net.currentRoom();
+    }
     if (!partyPanel) return;
 
-    // Digita um codigo numerico de grupo
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        partyPanel = false;
+        partyInput.clear();
+        return;
+    }
+
+    // Numeric party code input
     int ch = GetCharPressed();
     while (ch > 0) {
         if (ch >= '0' && ch <= '9' && partyInput.size() < 6) partyInput.push_back((char)ch);
@@ -78,38 +101,63 @@ void Game::updateParty() {
     }
     if (IsKeyPressed(KEY_BACKSPACE) && !partyInput.empty()) partyInput.pop_back();
 
-    // ENTER entra no grupo digitado; L = sala publica; C = cria grupo (codigo do netId)
+    // ENTER joins typed group; L = public lobby; C = create group from netId
     if (IsKeyPressed(KEY_ENTER) && !partyInput.empty()) {
-        net.joinParty("party_" + partyInput);
-        triggerPlayerSpeech("Entrou no grupo " + partyInput, 2.5f);
+        if (netActive) {
+            std::string room = "party_" + partyInput;
+            net.joinParty(room);
+            g_cachedRoom = room;
+            triggerPlayerSpeech("Entrou no grupo " + partyInput, 2.5f);
+        } else {
+            triggerPlayerSpeech("Rede offline — conecte primeiro.", 2.5f);
+        }
         partyPanel = false;
     }
     if (IsKeyPressed(KEY_L)) {
-        net.joinParty("lobby");
-        triggerPlayerSpeech("Entrou na sala publica.", 2.0f);
+        if (netActive) {
+            net.joinParty("lobby");
+            g_cachedRoom = "lobby";
+            triggerPlayerSpeech("Entrou na sala publica.", 2.0f);
+        } else {
+            triggerPlayerSpeech("Rede offline — conecte primeiro.", 2.5f);
+        }
         partyPanel = false;
     }
     if (IsKeyPressed(KEY_C)) {
-        std::string code = std::to_string(1000 + (int)(netId % 9000));
-        partyInput = code;
-        net.joinParty("party_" + code);
-        triggerPlayerSpeech("Grupo criado! Codigo: " + code, 4.0f);
+        if (netActive) {
+            std::string code = std::to_string(1000 + (int)(netId % 9000));
+            std::string room = "party_" + code;
+            partyInput = code;
+            net.joinParty(room);
+            g_cachedRoom = room;
+            triggerPlayerSpeech("Grupo criado! Codigo: " + code, 4.0f);
+        } else {
+            triggerPlayerSpeech("Rede offline — conecte primeiro.", 2.5f);
+        }
         partyPanel = false;
     }
 }
 
 void Game::drawPartyPanel() const {
-    // Indicador permanente: sala atual + nº de aliados online
     Color C_cyan = {0,235,255,255};
+    int allies = (int)net.peers().size();
+
+    // Avoid locking net mutex every frame while the party panel is closed.
+    if (!partyPanel) {
+        bool isParty = (g_cachedRoom.rfind("party_", 0) == 0);
+        const char* roomLbl = isParty ? g_cachedRoom.c_str() + 6 : "PUBLICO";
+        DrawText(TextFormat("GRUPO: %s  |  Aliados online: %d  [O]",
+                 roomLbl, allies),
+                 14, 30, 11, ColorAlpha(C_cyan, 0.6f));
+        return;
+    }
+
     std::string room = net.currentRoom();
     bool isParty = (room.rfind("party_", 0) == 0);
-    int allies = (int)net.peers().size();
     const char* roomLbl = isParty ? room.c_str() + 6 : "PUBLICO";
     DrawText(TextFormat("GRUPO: %s  |  Aliados online: %d  [O]",
-             isParty ? roomLbl : "PUBLICO", allies),
+             roomLbl, allies),
              14, 30, 11, ColorAlpha(C_cyan, 0.6f));
-
-    if (!partyPanel) return;
 
     int pw = 460, ph = 250;
     int px = screenWidth/2 - pw/2, py = screenHeight/2 - ph/2;
@@ -134,7 +182,6 @@ void Game::drawPartyPanel() const {
 
     DrawText("[C] Criar grupo privado   [L] Sala publica   [O] Fechar",
              px + 18, y, 12, ColorAlpha(C_cyan, 0.8f));
-    // Lista de aliados na sala
     y += 26;
     int shown = 0;
     for (const auto& p : net.peers()) {
@@ -144,4 +191,3 @@ void Game::drawPartyPanel() const {
         y += 16; shown++;
     }
 }
-
