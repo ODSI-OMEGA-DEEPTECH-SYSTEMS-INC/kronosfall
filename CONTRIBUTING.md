@@ -1,4 +1,4 @@
-# Contributing to Darknet Prototype
+# Contributing to KRONOSFALL
 
 Thanks for your interest in helping out. This is an early-stage ARPG prototype, so contributions of all kinds are welcome — bug reports, balance feedback, documentation improvements, art, audio, and code.
 
@@ -63,7 +63,7 @@ Please avoid large architectural refactors without discussing them first in an i
 
 ## Reporting Bugs
 
-Use the [Bug Report issue template](https://github.com/OmegaSoftDLL/darknet-prototype/issues/new?template=bug_report.yml). Include:
+Use the [Bug Report issue template](https://github.com/OmegaSoftDLL/kronosfall/issues/new?template=bug_report.yml). Include:
 
 - Steps to reproduce.
 - Expected vs actual behavior.
@@ -72,7 +72,7 @@ Use the [Bug Report issue template](https://github.com/OmegaSoftDLL/darknet-prot
 
 ## Questions and Ideas
 
-Open a [Discussion](https://github.com/OmegaSoftDLL/darknet-prototype/discussions) for questions, design ideas, or show-and-tell.
+Open a [Discussion](https://github.com/OmegaSoftDLL/kronosfall/discussions) for questions, design ideas, or show-and-tell.
 
 ## License
 

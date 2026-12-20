@@ -1,4 +1,4 @@
-# DARKNET — Cyber Station (game server)
+# KRONOSFALL — Cyber Station (game server)
 
 DARKNET backend in **Docker containers**: real-time multiplayer, accounts, store with
 premium currency (gems purchased with real money), inventory and room matchmaking.
@@ -16,7 +16,8 @@ Containers: **gateway** (nginx, public port 8080) · **game-server** (Node, inte
 
 | Method | Route | Description |
 |--------|------|-----------|
-| POST | `/auth/login` | Login stub (name) → returns `{ token, id }` (JWT) |
+| POST | `/auth/register` | Register account (email + password, bcrypt) → returns `{ token, id }` (JWT) |
+| POST | `/auth/login` | Authenticate (email + password) → returns `{ token, id }` (JWT) |
 | GET | `/store` | Store catalog (gem + item packs) |
 | POST | `/store/buy-gems` | Create Stripe Checkout Session → `{ url }` (auth) |
 | POST | `/store/buy-item` | Buy item with gems, validated on the server (auth) |

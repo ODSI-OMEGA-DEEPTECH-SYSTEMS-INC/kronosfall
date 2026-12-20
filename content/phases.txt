@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# DARKNET PHASES — data-driven content, not hard-coded.
+# KRONOSFALL PHASES — data-driven content, not hard-coded.
 # Editing this file changes the campaign WITHOUT recompiling: it is what allows
 # the game to evolve via AI (or by you) without touching C++.
 #

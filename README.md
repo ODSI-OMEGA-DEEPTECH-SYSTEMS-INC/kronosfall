@@ -32,7 +32,7 @@ A top-down action RPG prototype built in C++17 with raylib 5.5, featuring the 2.
 ### Windows (Visual Studio / MSBuild)
 
 ```bash
-cd darknet-prototype
+cd kronosfall
 mkdir build && cd build
 cmake .. -A x64
 cmake --build . --config Release
@@ -41,7 +41,7 @@ cmake --build . --config Release
 ### Windows / Linux / macOS (Make/Ninja)
 
 ```bash
-cd darknet-prototype
+cd kronosfall
 mkdir build && cd build
 cmake ..
 cmake --build . --config Release -j
@@ -107,7 +107,7 @@ Contributions are welcome. The project is still a prototype with active technica
    - `./validate.sh 120 7` and `./validate.sh 120 20260821` must print `APPROVED` / `VALIDATION: PASSED`.
 4. **Open the pull request** against `main` with the clear description and test results.
 
-See `audit/2026-09-13-resumption-audit.md` for the current project status and `audit/2026-09-06-full-audit.md` for the detailed list of known issues and priorities.
+See `audit/2026-12-20-full-remediation-audit.md` for the latest remediation results, `audit/2026-09-13-resumption-audit.md` for the resumption status, and `audit/2026-09-06-full-audit.md` for historical priorities.
 
 ## Getting the Word Out
 

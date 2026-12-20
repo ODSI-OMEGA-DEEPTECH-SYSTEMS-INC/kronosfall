@@ -20,7 +20,7 @@ server/
 └── docker-compose.yml  gateway + game-server + db(postgres:16-alpine) + volume
 ```
 
-- Imagem de container: `ghcr.io/omegasoftdll/darknet-prototype/game-server`
+- Imagem de container: `ghcr.io/omegasoftdll/kronosfall/game-server`
   (CI `.github/workflows/docker-publish.yml` já publica a cada push em `server/game-server/**`).
 - Protocolos do cliente: REST/JSON (HTTP) e WebSocket RFC6455 na rota `/ws`
   (implementação própria em Winsock no cliente — sem biblioteca).
@@ -109,7 +109,7 @@ server/
 
 ## 9. Stripe (monetização de gems)
 
-- [ ] Webhook `checkout.session.completed` apontando para `https://api.<dominio>/webhook/stripe`
+- [ ] Webhook `checkout.session.completed` apontando para `https://api.<dominio>/store/webhook`
       (a validação de assinatura já está implementada no código — o webhook assinado é a
       única fonte de crédito, não o retorno do cliente).
 - [ ] Chaves **test** no staging; validar fluxo de compra de gems ponta a ponta antes do live.
@@ -223,4 +223,4 @@ O trabalho restante é **de desenvolvimento, não de infra**: integrar o Steamwo
 
 ---
 
-*Versão 1.1 — 2026-09-13. Aprovado pelo product owner. Fase 1 alvo: lançamento itch.io.*
+*Versão 1.2 — 2026-12-20. Decisão vigente: lançamento single-player offline Steam-first; backend próprio mantido como backlog.*

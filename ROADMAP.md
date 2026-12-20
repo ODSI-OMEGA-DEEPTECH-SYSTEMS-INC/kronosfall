@@ -1,4 +1,4 @@
-# DARKNET — Consolidated Roadmap
+# KRONOSFALL — Consolidated Roadmap
 
 Single document of project status and direction. Replaces cross-reading
 `ROADMAP_EXECUTIVO_CLAUDE.md`, `BACKLOG_IMPLEMENTACAO_CLAUDE.md` and

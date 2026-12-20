@@ -1,7 +1,8 @@
-# DARKNET — Distribution (Steam + Epic Games)
+# KRONOSFALL — Distribution (Steam-First + Optional Self-Hosted Backlog)
 
-The game will be sold on **Steam** and **Epic Games Store**. Below what is ready
-in the project and what depends on external accounts/registrations.
+The primary launch path is **Steam-first** (offline single-player launch, followed by
+Steamworks Cloud saves, achievements, and Steam lobbies/SDR for co-op). Optional
+self-hosted backend (`server/`) and Epic Games Store notes are kept below as backlog.
 
 ## Model
 - C++ client (raylib) — the game itself.
